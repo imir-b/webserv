@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Test CGI</title></head>
+<body>
+  <h1>Test CGI webserv</h1>
+  <p><strong>Méthode :</strong> ${REQUEST_METHOD}</p>
+  <p><strong>QUERY_STRING :</strong> ${QUERY_STRING}</p>
+  <p><strong>Nom (GET) :</strong> ${q_name}</p>
+  <p><strong>Message (POST) :</strong> ${p_msg}</p>
+
+  <form method="POST" action="/cgi-bin/demo.sh?name=${q_name}">
+    <label>Message POST : <input type="text" name="msg" value="Salut CGI"></label>
+    <button type="submit">Envoyer en POST</button>
+  </form>
+</body>
+</html>

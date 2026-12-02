@@ -1,6 +1,7 @@
 
 /* HPP headers*/
 #include "../headers/Config.hpp"
+#include "../headers/CGIhandler.hpp"
 #include <iostream>
 #include <fstream>
 #include <sstream>
@@ -51,7 +52,7 @@ void RequestHandler::setMimeType(Response &response, const string &uri)
 			return;
 		}
 	}
-	response.setHeader("Content-Type", "application/octet-stream"); // Default MIME type
+	response.setHeader("Content-Type", "application/octet-stream"); // Default MIME type : ca lance un download dans le navigateur
 }
 
 /* Check if the candidate path is inside the root directory */
@@ -142,6 +143,13 @@ static bool methodAllowed(const LocationConfig *loc, const std::string &method)
     return false;
 }
 
+static bool isCGIRequest(const string &uri)
+{
+	if (uri.compare(0, 8, "/cgi-bin") != 0)
+		return false;
+	return true;
+}
+
 /* Process the client's request and prepare the HTTP response */
 Response RequestHandler::process(const Request &request, const Config &config)
 {
@@ -152,7 +160,22 @@ Response RequestHandler::process(const Request &request, const Config &config)
 	if (!methodAllowed(loc, request.getMethod()))
 		return handleMethodNotAllowed(response);
 	// std::cout << request.getUri() << std::endl;
-	std::string filePath =  config.getRoot() + request.getUri();
+	
+
+	string rawUri = request.getUri();
+	size_t queryPos = rawUri.find('?');
+	string uri = (queryPos != string::npos) ? rawUri.substr(0, queryPos) : rawUri;
+
+
+	// is cgi ?
+	if (isCGIRequest(uri))
+	{
+		CGIhandler cgiHandler;
+		return cgiHandler.handleCGI(request, response, config);
+	}
+	
+	string filePath =  config.getRoot() + uri;
+
 	setMimeType(response, request.getUri());
 
     if (request.getMethod() == "GET")
@@ -243,7 +266,7 @@ Response RequestHandler::handleGet(Response response, std::string filePath, cons
 		response.setBody("500 Internal Server Error\n");
 	}
     response.setHeader("Connection", "close");
-	// std::cout << "RESPONSE: " << response.serialize() << std::endl; // <<<--- debug
+	std::cout << "RESPONSE:\n" << response.serialize() << std::endl; // <<<--- debug
 	return response;
 }
 
@@ -287,6 +310,7 @@ Response RequestHandler::handlePost(Response response, const Request &request, s
 	response.setBody("201 Created\n");
 
 	std::cout << "File created: " << filePath << "\n" + request.getBody() << std::endl; // Debug
+	std::cout << "RESPONSE:\n" << response.serialize() << std::endl; // <<<--- debug
 
 	return response;
 }
@@ -336,5 +360,6 @@ Response RequestHandler::handleDelete(Response response, std::string filePath, c
 	response.setHeader("Connection", "close");
 	response.setBody("File deleted successfully\n");
 
+	std::cout << "RESPONSE:\n" << response.serialize() << std::endl; // <<<--- debug
     return response;
 }
