@@ -20,7 +20,14 @@ printf 'POST /uploads/../../outside.txt HTTP/1.1\r\nHost: localhost\r\nContent-L
 printf "DELETE /uploads/test.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" | nc localhost 8080
 
 
+=========================================
 
+<<<<<<< Updated upstream
  ++++++ SIEGE TEST ++++++
 
 siege -b -c 50 -r 200 nc 127.0.0.1:8080
+=======
+printf "GET /merge_insertion.pdf HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" | nc localhost 8080 | head
+
+sans le head ca deborde du terminal ? pq
+>>>>>>> Stashed changes
