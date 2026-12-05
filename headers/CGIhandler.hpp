@@ -15,6 +15,8 @@ class CGIhandler {
 
 	public:
 		CGIhandler();
+		CGIhandler(const CGIhandler &other);
+		CGIhandler &operator=(const CGIhandler &other);
 		~CGIhandler();
 
 		Response handleCGI(const Request &request, Response &response, const Config &config);

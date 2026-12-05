@@ -8,6 +8,15 @@
 
 CGIhandler::CGIhandler() {}
 
+CGIhandler::CGIhandler(const CGIhandler &other) : env(other.env) {}
+
+CGIhandler& CGIhandler::operator=(const CGIhandler &other)
+{
+	if (this != &other)
+		env = other.env;
+	return *this;
+}
+
 CGIhandler::~CGIhandler() {}
 
 void CGIhandler::buildEnv(const Request &request, const Config &config)

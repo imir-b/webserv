@@ -147,7 +147,13 @@ static bool isCGIRequest(const string &uri)
 {
 	if (uri.compare(0, 8, "/cgi-bin") != 0)
 		return false;
-	return true;
+	size_t dotPos = uri.find_last_of('.');
+	if (dotPos == string::npos)
+		return false;
+	string extension = uri.substr(dotPos + 1);
+	if (extension == "py" || extension == "pl" || extension == "php" || extension == "sh")
+		return true;
+	return false;
 }
 
 /* Process the client's request and prepare the HTTP response */
