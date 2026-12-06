@@ -21,13 +21,31 @@ CGIhandler::~CGIhandler() {}
 
 void CGIhandler::buildEnv(const Request &request, const Config &config)
 {
-	string queryString = request.getUri().substr(request.getUri().find('?') + 1);
-	string scriptName = request.getUri().substr(0, request.getUri().find('?'));
+	env.clear();
+	const string &uri = request.getUri();
+	size_t queryPos = uri.find('?');
+	string scriptName = (queryPos != string::npos) ? uri.substr(0, queryPos) : uri;
+	string queryString = (queryPos != string::npos) ? uri.substr(queryPos + 1) : "";
+	// string queryString = request.getUri().substr(request.getUri().find('?') + 1);
+	// string scriptName = request.getUri().substr(0, request.getUri().find('?'));
+	//
+	std::cout << request << std::endl;
 
 	env.push_back("REQUEST_METHOD=" + request.getMethod());
 	env.push_back("QUERY_STRING=" + queryString);
-	env.push_back("CONTENT_LENGTH=" + request.getHeader("Content-Length"));
-	env.push_back("CONTENT_TYPE=" + request.getHeader("Content-Type"));
+	string contentLength = request.getHeader("Content-Length");
+	if (contentLength.empty())
+		contentLength = request.getHeader("content-length");
+	if (contentLength.empty())
+	{
+		ostringstream ss;
+		ss <<request.getBody().size();
+		contentLength = ss.str();
+	}
+	env.push_back("CONTENT_LENGTH=" + contentLength);
+	std::cerr << "CONTENT LENGTH: " + contentLength << std::endl;
+	std::cerr << "REAL CONTENT LENGTH: " << request.getBody().size() << std::endl;
+	env.push_back("CONTENT_TYPE=" + request.getHeader("content-type"));
 	env.push_back("SCRIPT_NAME=" + scriptName);
 	env.push_back("SCRIPT_FILENAME=" + config.getRoot() + scriptName);
 	env.push_back("SERVER_PROTOCOL=" + request.getHttpVersion());
@@ -36,7 +54,14 @@ void CGIhandler::buildEnv(const Request &request, const Config &config)
 
 Response CGIhandler::parseCGIoutput(Response &response, string &cgiOutput)
 {
+	// On parse la sortie du script CGI pour extraire les headers et le corps de la reponse
 	size_t headerEnd = cgiOutput.find("\r\n\r\n");
+	size_t sepLen = 4; // Length of the separator "\r\n\r\n"
+	if (headerEnd == string::npos)
+	{
+		headerEnd = cgiOutput.find("\n\n");
+		sepLen = 2; // Length of the separator "\n\n"
+	}
 	if (headerEnd == string::npos)
 	{
 		response.setStatusCode(HTTP_INTERNAL_SERVER_ERROR);
@@ -46,7 +71,7 @@ Response CGIhandler::parseCGIoutput(Response &response, string &cgiOutput)
 	}
 
 	string headers = cgiOutput.substr(0, headerEnd);
-	string body = cgiOutput.substr(headerEnd + 4); // +4 to skip the "\r\n\r\n" -> a voir si on gere aussi le \n\n
+	string body = cgiOutput.substr(headerEnd + sepLen);
 	ostringstream bodySize;
 	bodySize << body.size();
 	response.setHeader("Content-Length", bodySize.str());
@@ -55,12 +80,16 @@ Response CGIhandler::parseCGIoutput(Response &response, string &cgiOutput)
 	std::string line;
 	while (std::getline(headerStream, line))
 	{
+		if (!line.empty() && line[line.size() - 1] == '\r')
+			line.erase(line.size() - 1); // on enleve le \r a la fin de la ligne si present
 		size_t colonPos = line.find(':');
 		if (colonPos != string::npos)
 		{
 			string key = line.substr(0, colonPos);
 			string value = line.substr(colonPos + 1);
-			value.erase(0, value.find_first_not_of(" \t"));
+			size_t firstNonSpace = value.find_first_not_of(" \t");
+			if (firstNonSpace != string::npos)
+				value.erase(0, firstNonSpace); // on enleve les espaces au debut de la valeur
 			response.setHeader(key, value);
 		}
 	}
@@ -70,30 +99,42 @@ Response CGIhandler::parseCGIoutput(Response &response, string &cgiOutput)
 	return response;
 }
 
-// - verifier que le script est exécutable
-// - pipe fork dup2 execve
 // - transformer la sortie du script en réponse HTTP
 Response CGIhandler::handleCGI(const Request &request, Response &response, const Config &config)
 {
 	buildEnv(request, config);
 	
-	string scriptPath = config.getRoot() + request.getUri().substr(0, request.getUri().find('?'));
-	char *argv[] = {const_cast<char *>(scriptPath.c_str()), NULL};
-	char *envp[] = {
-		const_cast<char *>(env[0].c_str()),
-		const_cast<char *>(env[1].c_str()),
-		const_cast<char *>(env[2].c_str()),
-		const_cast<char *>(env[3].c_str()),
-		const_cast<char *>(env[4].c_str()),
-		const_cast<char *>(env[5].c_str()),
-		const_cast<char *>(env[6].c_str()),
-		const_cast<char *>(env[7].c_str()),
-		NULL
-	};
+	const string &uri = request.getUri();
+	size_t queryPos = uri.find('?');
+	string scriptName = (queryPos != string::npos) ? uri.substr(0, queryPos) : uri;
+	string scriptPath = config.getRoot() + scriptName;
+
+	std::cerr << "====> DEBUG <====" << std::endl;
+	std::cerr << request << std::endl;
+	std::cerr << "====> DEBUG <====" << std::endl;
+	std::cerr << "BODY\n" << request.getBody() << std::endl;
+	std::cerr << "ENV\n";
 	for (size_t i = 0; i < env.size(); ++i)
-		envp[i] = const_cast<char *>(env[i].c_str());
-	envp[env.size()] = NULL;
+		std::cerr << env[i] << std::endl;
+	std::cerr << "====> FIN DEBUG <====" << std::endl;
+
+	// Vérifier si le script est exécutable
+	if (access(scriptPath.c_str(), X_OK) == -1)
+	{
+		response.setStatusCode(HTTP_NOT_FOUND);
+		response.setHeader("Content-Type", "text/plain");
+		response.setHeader("Connection", "close");
+		response.setBody("404 Not Found -> le fichier nest pas executable\n"); // debug
+		return response;
+	}
 	
+	vector<char *> envp;
+	for (size_t i = 0; i < env.size(); ++i)
+		envp.push_back(const_cast<char *>(env[i].c_str()));
+	envp.push_back(NULL); // Ajouter un pointeur NULL a la fin du tableau pour execve
+	
+	char *argv[] = {const_cast<char *>(scriptPath.c_str()), NULL};
+
 	int inPipe[2];
 	int outPipe[2];
 	if (pipe(inPipe) == -1 || pipe(outPipe) == -1)
@@ -134,9 +175,9 @@ Response CGIhandler::handleCGI(const Request &request, Response &response, const
 		close(inPipe[0]);
 		close(outPipe[1]);
 
-		execve(scriptPath.c_str(), argv, envp);
+		execve(scriptPath.c_str(), argv, &envp[0]); // envp est un vector mais du coup l envoyer comme un tableau de char* est possible en prenant l'adresse du premier element (car contiguous memory)
 		std::cerr << "Error executing CGI script --> execve failed" << std::endl; // debug
-		exit(1);
+		_exit(1);
 	}
 
 	// processus parent
@@ -160,7 +201,7 @@ Response CGIhandler::handleCGI(const Request &request, Response &response, const
 		cgiOutput.append(buffer, static_cast<size_t>(bytesRead));
 	close(outPipe[0]);
 
-	int status;
+	int status = 0;
 	waitpid(pid, &status, 0);
 
 	if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
@@ -176,7 +217,3 @@ Response CGIhandler::handleCGI(const Request &request, Response &response, const
 	response.setHeader("Connection", "close");
 	return response;
 }
-// a mettre dans la reponse HTTP :
-// - le status code (200, 404, 500, etc.)
-// - les headers (Content-Type, Content-Length, etc.)
-// - Connection: close

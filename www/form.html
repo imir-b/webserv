@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Nouveau message</title>
+</head>
+<body>
+  <h1>Envoyer un message</h1>
+
+  <form action="/cgi-bin/save_form.sh" method="POST">
+    <div>
+      <label for="name">Nom :</label><br>
+      <input type="text" id="name" name="name" required>
+    </div>
+    <br>
+    <div>
+      <label for="content">Contenu :</label><br>
+      <textarea id="content" name="content" rows="5" cols="40" required></textarea>
+    </div>
+    <br>
+    <button type="submit">Envoyer</button>
+  </form>
+</body>
+</html>
