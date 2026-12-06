@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <cstdlib>
 #include <sstream>
+#include <sys/stat.h>
 
 CGIhandler::CGIhandler() {}
 
@@ -29,7 +30,7 @@ void CGIhandler::buildEnv(const Request &request, const Config &config)
 	// string queryString = request.getUri().substr(request.getUri().find('?') + 1);
 	// string scriptName = request.getUri().substr(0, request.getUri().find('?'));
 
-	std::cout << request << std::endl;
+	// std::cout << request << std::endl;
 
 	env.push_back("REQUEST_METHOD=" + request.getMethod());
 	env.push_back("QUERY_STRING=" + queryString);
@@ -43,8 +44,8 @@ void CGIhandler::buildEnv(const Request &request, const Config &config)
 		contentLength = ss.str();
 	}
 	env.push_back("CONTENT_LENGTH=" + contentLength);
-	std::cerr << "CONTENT LENGTH: " + contentLength << std::endl;
-	std::cerr << "REAL CONTENT LENGTH: " << request.getBody().size() << std::endl;
+	// std::cerr << "CONTENT LENGTH: " + contentLength << std::endl;
+	// std::cerr << "REAL CONTENT LENGTH: " << request.getBody().size() << std::endl;
 	env.push_back("CONTENT_TYPE=" + request.getHeader("content-type"));
 	env.push_back("SCRIPT_NAME=" + scriptName);
 	env.push_back("SCRIPT_FILENAME=" + config.getRoot() + scriptName);
@@ -118,13 +119,32 @@ Response CGIhandler::handleCGI(const Request &request, Response &response, const
 	// 	std::cerr << env[i] << std::endl;
 	// std::cerr << "====> FIN DEBUG <====" << std::endl;
 
-	// Vérifier si le script est exécutable
-	if (access(scriptPath.c_str(), X_OK) == -1)
+	// Verifier que le fichier existe
+	struct stat st;
+	if (stat(scriptPath.c_str(), &st) == -1)
 	{
 		response.setStatusCode(HTTP_NOT_FOUND);
 		response.setHeader("Content-Type", "text/plain");
 		response.setHeader("Connection", "close");
-		response.setBody("404 Not Found\n");
+		response.setBody("404 Not Found: " + scriptPath);
+		return response;
+	}
+	if (!S_ISREG(st.st_mode))
+	{
+		response.setStatusCode(HTTP_NOT_FOUND);
+		response.setHeader("Content-Type", "text/plain");
+		response.setHeader("Connection", "close");
+		response.setBody("404 Not Found: " + scriptPath + " is not a regular file");
+		return response;
+	}
+	
+	// Vérifier si le script est exécutable
+	if (access(scriptPath.c_str(), X_OK) == -1)
+	{
+		response.setStatusCode(HTTP_FORBIDDEN);
+		response.setHeader("Content-Type", "text/plain");
+		response.setHeader("Connection", "close");
+		response.setBody("403 Forbidden: CGI script is not executable");
 		return response;
 	}
 	
