@@ -53,7 +53,7 @@ printf '%s\n' "$content" > "$target"
 printf 'ecrit par : %s\n' "$name" >> "$target"
 
 printf 'Content-Type: text/html; charset=utf-8\r\n\r\n'
-printf '<h1>Enregistré</h1><p>Fichier créé : <strong>%s</strong></p><p><a href="/form.html">Retour au formulaire</a></p>\n' "$target"
+printf '<h1>Enregistré</h1><p>Fichier créé : <strong>%s</strong></p><p><a href="/docs/form.html">Retour au formulaire</a></p>\n' "$target"
 
 
 # Version sans le decodage des caractères spéciaux et whitespace de la sortie du formulaire

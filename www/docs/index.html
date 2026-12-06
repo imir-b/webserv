@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Index</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; }
+    ul { list-style: none; padding: 0; }
+    li { display: flex; justify-content: space-between; padding: 0.4rem 0; border-bottom: 1px solid #eee; }
+    a { color: #0b57d0; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .meta { color: #666; font-size: 0.9rem; }
+  </style>
+</head>
+<body data-dir="docs">
+  <p><a href="/">&larr; Accueil</a></p>
+  <h1 id="title">Dossier</h1>
+  <ul id="list"><li class="meta">Chargement...</li></ul>
+
+  <script>
+    const dir = document.body.dataset.dir;
+    document.getElementById("title").textContent = `/${dir}/`;
+    document.title = `Index /${dir}/`;
+
+    fetch(`/cgi-bin/index_dir.py?dir=${encodeURIComponent(dir)}&format=json`)
+      .then((r) => r.json())
+      .then((data) => {
+        const ul = document.getElementById("list");
+        ul.innerHTML = "";
+        if (!data.files || data.files.length === 0) {
+          ul.innerHTML = '<li class="meta">Aucun fichier.</li>';
+          return;
+        }
+        for (const f of data.files) {
+          const li = document.createElement("li");
+          const a = document.createElement("a");
+          a.href = f.href;
+          a.textContent = f.name;
+          const span = document.createElement("span");
+          span.className = "meta";
+          span.textContent = f.is_dir ? "dossier" : `${f.size} o`;
+          li.append(a, span);
+          ul.appendChild(li);
+        }
+      })
+      .catch(() => {
+        document.getElementById("list").innerHTML =
+          '<li class="meta">Impossible de charger la liste via CGI.</li>';
+      });
+  </script>
+</body>
+</html>
