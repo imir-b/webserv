@@ -60,6 +60,12 @@ string Response::getReasonPhrase(void) const
         case HTTP_NOT_IMPLEMENTED:
             return "Not Implemented";
 
+		case HTTP_BAD_GATEWAY:
+			return "Bad Gateway";
+
+		case HTTP_GATEWAY_TIMEOUT:
+			return "Gateway Timeout";
+
         default:
             return "Unknown";
     }

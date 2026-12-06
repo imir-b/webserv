@@ -28,7 +28,7 @@ void CGIhandler::buildEnv(const Request &request, const Config &config)
 	string queryString = (queryPos != string::npos) ? uri.substr(queryPos + 1) : "";
 	// string queryString = request.getUri().substr(request.getUri().find('?') + 1);
 	// string scriptName = request.getUri().substr(0, request.getUri().find('?'));
-	//
+
 	std::cout << request << std::endl;
 
 	env.push_back("REQUEST_METHOD=" + request.getMethod());
@@ -64,9 +64,9 @@ Response CGIhandler::parseCGIoutput(Response &response, string &cgiOutput)
 	}
 	if (headerEnd == string::npos)
 	{
-		response.setStatusCode(HTTP_INTERNAL_SERVER_ERROR);
+		response.setStatusCode(HTTP_BAD_GATEWAY);
 		response.setHeader("Content-Type", "text/plain");
-		response.setBody("Invalid CGI output: missing headers");
+		response.setBody("502 Invalid CGI output: missing headers");
 		return response;
 	}
 
@@ -109,14 +109,14 @@ Response CGIhandler::handleCGI(const Request &request, Response &response, const
 	string scriptName = (queryPos != string::npos) ? uri.substr(0, queryPos) : uri;
 	string scriptPath = config.getRoot() + scriptName;
 
-	std::cerr << "====> DEBUG <====" << std::endl;
-	std::cerr << request << std::endl;
-	std::cerr << "====> DEBUG <====" << std::endl;
-	std::cerr << "BODY\n" << request.getBody() << std::endl;
-	std::cerr << "ENV\n";
-	for (size_t i = 0; i < env.size(); ++i)
-		std::cerr << env[i] << std::endl;
-	std::cerr << "====> FIN DEBUG <====" << std::endl;
+	// std::cerr << "====> DEBUG <====" << std::endl;
+	// std::cerr << request << std::endl;
+	// std::cerr << "====> DEBUG <====" << std::endl;
+	// std::cerr << "BODY\n" << request.getBody() << std::endl;
+	// std::cerr << "ENV\n";
+	// for (size_t i = 0; i < env.size(); ++i)
+	// 	std::cerr << env[i] << std::endl;
+	// std::cerr << "====> FIN DEBUG <====" << std::endl;
 
 	// Vérifier si le script est exécutable
 	if (access(scriptPath.c_str(), X_OK) == -1)
@@ -124,7 +124,7 @@ Response CGIhandler::handleCGI(const Request &request, Response &response, const
 		response.setStatusCode(HTTP_NOT_FOUND);
 		response.setHeader("Content-Type", "text/plain");
 		response.setHeader("Connection", "close");
-		response.setBody("404 Not Found -> le fichier nest pas executable\n"); // debug
+		response.setBody("404 Not Found\n");
 		return response;
 	}
 	
@@ -177,6 +177,8 @@ Response CGIhandler::handleCGI(const Request &request, Response &response, const
 
 		execve(scriptPath.c_str(), argv, &envp[0]); // envp est un vector mais du coup l envoyer comme un tableau de char* est possible en prenant l'adresse du premier element (car contiguous memory)
 		std::cerr << "Error executing CGI script --> execve failed" << std::endl; // debug
+
+		// ne pas oublier de quitter proprement le processus enfant ici si execve échoue
 		_exit(1);
 	}
 
@@ -203,6 +205,11 @@ Response CGIhandler::handleCGI(const Request &request, Response &response, const
 
 	int status = 0;
 	waitpid(pid, &status, 0);
+
+	// <<<--- voir ou on gere le timeout du script CGI, si le script met trop de temps a repondre, on peut tuer le processus et renvoyer une erreur 504 Gateway Timeout
+	// mais du coup si on fait un kill ici ou alors on gere de facon non bloquante dans la boucle poll/select/epoll, mais du coup on peut pas faire un waitpid bloquant, il faut faire un waitpid non bloquant et check le status du processus, si le processus est toujours vivant apres un certain temps, on le tue et on renvoie une erreur 504 Gateway Timeout
+	//
+	// <<<--- test avec un bin qui sleep 10 -> voir si les autres clients sont bloques ou pas
 
 	if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
 	{
