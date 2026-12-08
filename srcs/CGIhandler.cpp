@@ -1,246 +1,231 @@
+
 #include "../headers/CGIhandler.hpp"
+
 #include <unistd.h>
 #include <iostream>
+#include <sstream>
+#include <cstdlib>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <fcntl.h>
-#include <cstdlib>
-#include <sstream>
-#include <sys/stat.h>
+#include <errno.h>
 
 CGIhandler::CGIhandler() {}
 
-CGIhandler::CGIhandler(const CGIhandler &other) : env(other.env) {}
-
-CGIhandler& CGIhandler::operator=(const CGIhandler &other)
-{
-	if (this != &other)
-		env = other.env;
-	return *this;
-}
-
 CGIhandler::~CGIhandler() {}
 
-void CGIhandler::buildEnv(const Request &request, const Config &config)
-{
-	env.clear();
-	const string &uri = request.getUri();
-	size_t queryPos = uri.find('?');
-	string scriptName = (queryPos != string::npos) ? uri.substr(0, queryPos) : uri;
-	string queryString = (queryPos != string::npos) ? uri.substr(queryPos + 1) : "";
-	// string queryString = request.getUri().substr(request.getUri().find('?') + 1);
-	// string scriptName = request.getUri().substr(0, request.getUri().find('?'));
+void CGIhandler::buildEnv(const Request &request, const Config &config) {
+    env.clear();
 
-	// std::cout << request << std::endl;
+    const string &uri = request.getUri();
+    size_t queryPos = uri.find('?');
+    string scriptName = (queryPos != string::npos) ? uri.substr(0, queryPos) : uri;
+    string queryString = (queryPos != string::npos) ? uri.substr(queryPos + 1) : "";
+    ostringstream ss;
 
-	env.push_back("REQUEST_METHOD=" + request.getMethod());
-	env.push_back("QUERY_STRING=" + queryString);
-	string contentLength = request.getHeader("Content-Length");
-	if (contentLength.empty())
-		contentLength = request.getHeader("content-length");
-	if (contentLength.empty())
-	{
-		ostringstream ss;
-		ss <<request.getBody().size();
-		contentLength = ss.str();
-	}
-	env.push_back("CONTENT_LENGTH=" + contentLength);
-	// std::cerr << "CONTENT LENGTH: " + contentLength << std::endl;
-	// std::cerr << "REAL CONTENT LENGTH: " << request.getBody().size() << std::endl;
-	env.push_back("CONTENT_TYPE=" + request.getHeader("content-type"));
-	env.push_back("SCRIPT_NAME=" + scriptName);
-	env.push_back("SCRIPT_FILENAME=" + config.getRoot() + scriptName);
-	env.push_back("SERVER_PROTOCOL=" + request.getHttpVersion());
+    env.push_back("REQUEST_METHOD=" + request.getMethod());
+    env.push_back("QUERY_STRING=" + queryString);
+
+    string contentLength =
+        request.getHeader("Content-Length");
+    if (contentLength.empty())
+        contentLength = request.getHeader("content-length");
+
+    if (contentLength.empty()) {
+        ss << request.getBody().size();
+        contentLength = ss.str();
+    }
+
+    env.push_back("CONTENT_LENGTH=" + contentLength);
+    env.push_back("CONTENT_TYPE=" + request.getHeader("Content-Type"));
+    env.push_back("SCRIPT_NAME=" + scriptName);
+    env.push_back("SCRIPT_FILENAME=" + config.getRoot() + scriptName);
+    env.push_back("SERVER_PROTOCOL=" + request.getHttpVersion());
 	env.push_back("GATEWAY_INTERFACE=CGI/1.1");
+    env.push_back("SERVER_SOFTWARE=webserv/1.0");
 }
 
-Response CGIhandler::parseCGIoutput(Response &response, string &cgiOutput)
-{
-	// On parse la sortie du script CGI pour extraire les headers et le corps de la reponse
-	size_t headerEnd = cgiOutput.find("\r\n\r\n");
-	size_t sepLen = 4; // Length of the separator "\r\n\r\n"
-	if (headerEnd == string::npos)
-	{
-		headerEnd = cgiOutput.find("\n\n");
-		sepLen = 2; // Length of the separator "\n\n"
-	}
-	if (headerEnd == string::npos)
-	{
-		response.setStatusCode(HTTP_BAD_GATEWAY);
-		response.setHeader("Content-Type", "text/plain");
-		response.setBody("502 Invalid CGI output: missing headers");
-		return response;
-	}
+CGIprocess *CGIhandler::startCGI(const Request &request, const Config &config, int clientFd) {
+    buildEnv(request, config);
 
-	string headers = cgiOutput.substr(0, headerEnd);
-	string body = cgiOutput.substr(headerEnd + sepLen);
-	ostringstream bodySize;
-	bodySize << body.size();
-	response.setHeader("Content-Length", bodySize.str());
+    const string &uri = request.getUri();
+    size_t queryPos = uri.find('?');
+    string scriptName = (queryPos != string::npos) ? uri.substr(0, queryPos) : uri;
+    string scriptPath =
+        config.getRoot() + scriptName;
+    struct stat st;
 
-	std::istringstream headerStream(headers);
-	std::string line;
-	while (std::getline(headerStream, line))
-	{
-		if (!line.empty() && line[line.size() - 1] == '\r')
-			line.erase(line.size() - 1); // on enleve le \r a la fin de la ligne si present
-		size_t colonPos = line.find(':');
-		if (colonPos != string::npos)
-		{
-			string key = line.substr(0, colonPos);
-			string value = line.substr(colonPos + 1);
-			size_t firstNonSpace = value.find_first_not_of(" \t");
-			if (firstNonSpace != string::npos)
-				value.erase(0, firstNonSpace); // on enleve les espaces au debut de la valeur
-			response.setHeader(key, value);
-		}
-	}
+    if (stat(scriptPath.c_str(), &st) == -1)
+        return NULL;
 
-	response.setStatusCode(HTTP_OK);
-	response.setBody(body);
-	return response;
+    if (!S_ISREG(st.st_mode))
+        return NULL;
+
+    if (access(scriptPath.c_str(), X_OK) == -1)
+        return NULL;
+
+    int inPipe[2];
+    int outPipe[2];
+
+    if (pipe(inPipe) == -1)
+        return NULL;
+
+    if (pipe(outPipe) == -1)
+    {
+        close(inPipe[0]);
+        close(inPipe[1]);
+        return NULL;
+    }
+
+    vector<char *> envp;
+
+    for (size_t i = 0; i < env.size(); ++i)
+        envp.push_back(const_cast<char *>(env[i].c_str()));
+
+    envp.push_back(NULL);
+
+    pid_t pid = fork();
+
+	fcntl(inPipe[0], F_SETFD, FD_CLOEXEC);
+	fcntl(inPipe[1], F_SETFD, FD_CLOEXEC);
+	fcntl(outPipe[0], F_SETFD, FD_CLOEXEC);
+	fcntl(outPipe[1], F_SETFD, FD_CLOEXEC);
+
+    if (pid == -1) {
+        close(inPipe[0]);
+        close(inPipe[1]);
+        close(outPipe[0]);
+        close(outPipe[1]);
+
+        return NULL;
+    }
+
+    if (pid == 0) {
+        close(inPipe[1]);
+        close(outPipe[0]);
+
+        if (dup2(inPipe[0], STDIN_FILENO) == -1)
+            _exit(127);
+
+        if (dup2(outPipe[1], STDOUT_FILENO) == -1)
+            _exit(127);
+
+        close(inPipe[0]);
+        close(outPipe[1]);
+
+        char *argv[2];
+
+        argv[0] = const_cast<char *>(scriptPath.c_str());
+        argv[1] = NULL;
+
+        execve(scriptPath.c_str(), argv, &envp[0]);
+
+        _exit(127);
+    }
+
+    // Parent
+
+    close(inPipe[0]);
+    close(outPipe[1]);
+
+    int flags = fcntl(inPipe[1], F_GETFL, 0);
+
+    if (flags == -1 || fcntl(inPipe[1], F_SETFL, flags | O_NONBLOCK) == -1) {
+        close(inPipe[1]);
+        close(outPipe[0]);
+        kill(pid, SIGKILL);
+        waitpid(pid, NULL, 0);
+        return NULL;
+    }
+
+    flags = fcntl(outPipe[0], F_GETFL, 0);
+
+    if (flags == -1 || fcntl(outPipe[0], F_SETFL, flags | O_NONBLOCK) == -1) {
+        close(inPipe[1]);
+        close(outPipe[0]);
+        kill(pid, SIGKILL);
+        waitpid(pid, NULL, 0);
+        return NULL;
+    }
+
+    CGIprocess *process = new CGIprocess(pid, clientFd, inPipe[1], outPipe[0], 30);
+
+    process->setInputBuffer(request.getBody());
+
+    // Si le body est vide, envoyer immédiatement EOF au CGI.
+    if (request.getBody().empty())
+        process->closeStdin();
+
+    return process;
 }
 
-// - transformer la sortie du script en réponse HTTP
-Response CGIhandler::handleCGI(const Request &request, Response &response, const Config &config)
-{
-	buildEnv(request, config);
-	
-	const string &uri = request.getUri();
-	size_t queryPos = uri.find('?');
-	string scriptName = (queryPos != string::npos) ? uri.substr(0, queryPos) : uri;
-	string scriptPath = config.getRoot() + scriptName;
+Response CGIhandler::parseCGIoutput(const string &cgiOutput) {
+    Response response;
 
-	// std::cerr << "====> DEBUG <====" << std::endl;
-	// std::cerr << request << std::endl;
-	// std::cerr << "====> DEBUG <====" << std::endl;
-	// std::cerr << "BODY\n" << request.getBody() << std::endl;
-	// std::cerr << "ENV\n";
-	// for (size_t i = 0; i < env.size(); ++i)
-	// 	std::cerr << env[i] << std::endl;
-	// std::cerr << "====> FIN DEBUG <====" << std::endl;
+    size_t headerEnd = cgiOutput.find("\r\n\r\n");
+    size_t separatorLength = 4;
 
-	// Verifier que le fichier existe
-	struct stat st;
-	if (stat(scriptPath.c_str(), &st) == -1)
-	{
-		response.setStatusCode(HTTP_NOT_FOUND);
-		response.setHeader("Content-Type", "text/plain");
-		response.setHeader("Connection", "close");
-		response.setBody("404 Not Found: " + scriptPath);
-		return response;
-	}
-	if (!S_ISREG(st.st_mode))
-	{
-		response.setStatusCode(HTTP_NOT_FOUND);
-		response.setHeader("Content-Type", "text/plain");
-		response.setHeader("Connection", "close");
-		response.setBody("404 Not Found: " + scriptPath + " is not a regular file");
-		return response;
-	}
-	
-	// Vérifier si le script est exécutable
-	if (access(scriptPath.c_str(), X_OK) == -1)
-	{
-		response.setStatusCode(HTTP_FORBIDDEN);
-		response.setHeader("Content-Type", "text/plain");
-		response.setHeader("Connection", "close");
-		response.setBody("403 Forbidden: CGI script is not executable");
-		return response;
-	}
-	
-	vector<char *> envp;
-	for (size_t i = 0; i < env.size(); ++i)
-		envp.push_back(const_cast<char *>(env[i].c_str()));
-	envp.push_back(NULL); // Ajouter un pointeur NULL a la fin du tableau pour execve
-	
-	char *argv[] = {const_cast<char *>(scriptPath.c_str()), NULL};
+    if (headerEnd == string::npos) {
+        headerEnd = cgiOutput.find("\n\n");
+        separatorLength = 2;
+    }
 
-	int inPipe[2];
-	int outPipe[2];
-	if (pipe(inPipe) == -1 || pipe(outPipe) == -1)
-	{
-		response.setStatusCode(HTTP_INTERNAL_SERVER_ERROR);
-		response.setHeader("Content-Type", "text/plain");
-		response.setHeader("Connection", "close");
-		response.setBody("500 Internal Server Error\n");
-		return response;
-	}
+    if (headerEnd == string::npos) {
+        response.setStatusCode(HTTP_BAD_GATEWAY);
+        response.setHeader("Content-Type", "text/plain");
+        response.setBody("502 Invalid CGI output\n");
+        return response;
+    }
 
-	pid_t pid = fork();
-	if (pid < 0)
-	{
-		close(inPipe[0]);
-		close(inPipe[1]);
-		close(outPipe[0]);
-		close(outPipe[1]);
-		response.setStatusCode(HTTP_INTERNAL_SERVER_ERROR);
-		response.setHeader("Content-Type", "text/plain");
-		response.setHeader("Connection", "close");
-		response.setBody("500 Internal Server Error\n");
-		return response;
-	}
+    string headers = cgiOutput.substr(0, headerEnd);
 
-	// processus enfant
-	if (pid == 0)
-	{
-		close(inPipe[1]);
-		close(outPipe[0]);
+    string body =
+        cgiOutput.substr(headerEnd + separatorLength);
 
-		if (dup2(inPipe[0], STDIN_FILENO) == -1 || dup2(outPipe[1], STDOUT_FILENO) == -1)
-		{
-			close(inPipe[0]);
-			close(outPipe[1]);
-			exit(1);
-		}
-		close(inPipe[0]);
-		close(outPipe[1]);
+    istringstream stream(headers);
 
-		execve(scriptPath.c_str(), argv, &envp[0]); // envp est un vector mais du coup l envoyer comme un tableau de char* est possible en prenant l'adresse du premier element (car contiguous memory)
-		std::cerr << "Error executing CGI script --> execve failed" << std::endl; // debug
+    string line;
 
-		// ne pas oublier de quitter proprement le processus enfant ici si execve échoue
-		_exit(1);
-	}
+    int statusCode = HTTP_OK;
 
-	// processus parent
-	close(inPipe[0]);
-	close(outPipe[1]);
-	const std::string &body = request.getBody();
-	size_t totalWritten = 0;
-	while (totalWritten < body.size())
-	{
-		ssize_t written = write(inPipe[1], body.c_str() + totalWritten, body.size() - totalWritten);
-		if (written == -1)
-			break;
-		totalWritten += static_cast<size_t>(written);
-	}
-	close(inPipe[1]);
+    while (getline(stream, line)) {
+        if (!line.empty() && line[line.size() - 1] == '\r')
+            line.erase(line.size() - 1);
 
-	string cgiOutput;
-	char buffer[1024];
-	ssize_t bytesRead;
-	while ((bytesRead = read(outPipe[0], buffer, sizeof(buffer))) > 0)
-		cgiOutput.append(buffer, static_cast<size_t>(bytesRead));
-	close(outPipe[0]);
+        size_t colon = line.find(':');
 
-	int status = 0;
-	waitpid(pid, &status, 0);
+        if (colon == string::npos)
+            continue;
 
-	// <<<--- voir ou on gere le timeout du script CGI, si le script met trop de temps a repondre, on peut tuer le processus et renvoyer une erreur 504 Gateway Timeout
-	// mais du coup si on fait un kill ici ou alors on gere de facon non bloquante dans la boucle poll/select/epoll, mais du coup on peut pas faire un waitpid bloquant, il faut faire un waitpid non bloquant et check le status du processus, si le processus est toujours vivant apres un certain temps, on le tue et on renvoie une erreur 504 Gateway Timeout
-	//
-	// <<<--- test avec un bin qui sleep 10 -> voir si les autres clients sont bloques ou pas
+        string key = line.substr(0, colon);
+        string value = line.substr(colon + 1);
 
-	if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
-	{
-		response.setStatusCode(HTTP_INTERNAL_SERVER_ERROR);
-		response.setHeader("Content-Type", "text/plain");
-		response.setHeader("Connection", "close");
-		response.setBody("500 Internal Server Error\n");
-		return response;
-	}
+        size_t first = value.find_first_not_of(" \t");
 
-	parseCGIoutput(response, cgiOutput);
-	response.setHeader("Connection", "close");
-	return response;
+        if (first != string::npos)
+            value.erase(0, first);
+        else
+            value.clear();
+
+        if (key == "Status") {
+            istringstream statusStream(value);
+            statusStream >> statusCode;
+            continue;
+        }
+
+        if (key != "Connection" && key != "Content-Length") {
+            response.setHeader(key, value);
+        }
+    }
+
+    ostringstream length;
+
+    length << body.size();
+
+    response.setStatusCode(statusCode);
+    response.setHeader("Content-Length", length.str());
+    response.setHeader("Connection", "close");
+    response.setBody(body);
+
+    return response;
 }

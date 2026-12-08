@@ -143,17 +143,38 @@ static bool methodAllowed(const LocationConfig *loc, const std::string &method)
     return false;
 }
 
-static bool isCGIRequest(const string &uri)
+bool RequestHandler::isCGI(const Request &request, const Config &config) const
 {
-	if (uri.compare(0, 8, "/cgi-bin") != 0)
-		return false;
-	size_t dotPos = uri.find_last_of('.');
-	if (dotPos == string::npos)
-		return false;
-	string extension = uri.substr(dotPos + 1);
-	if (extension == "py" || extension == "pl" || extension == "php" || extension == "sh")
-		return true;
-	return false;
+    const LocationConfig *loc =
+        findLocation(config, request.getUri());
+
+    if (!methodAllowed(loc, request.getMethod()))
+        return false;
+
+    std::string uri = request.getUri();
+
+    size_t queryPos = uri.find('?');
+
+    if (queryPos != std::string::npos)
+        uri = uri.substr(0, queryPos);
+
+    if (uri.compare(0, 8, "/cgi-bin") != 0)
+        return false;
+
+    if (uri.size() > 8 && uri[8] != '/')
+        return false;
+
+    size_t dotPos = uri.find_last_of('.');
+
+    if (dotPos == std::string::npos)
+        return false;
+
+    std::string extension = uri.substr(dotPos + 1);
+
+    return extension == "py"
+        || extension == "pl"
+        || extension == "php"
+        || extension == "sh";
 }
 
 /* Process the client's request and prepare the HTTP response */
@@ -174,12 +195,13 @@ Response RequestHandler::process(const Request &request, const Config &config)
 
 
 	// is cgi ?
-	if (isCGIRequest(uri))
+	if (isCGI(request, config))
 	{
-		CGIhandler cgiHandler;
-		return cgiHandler.handleCGI(request, response, config);
+		response.setStatusCode(HTTP_INTERNAL_SERVER_ERROR);
+		response.setHeader("Content-Type", "text/plain");
+		response.setBody("CGI must be handled asynchronously\n");
+		return response;
 	}
-	
 	string filePath =  config.getRoot() + uri;
 
 	setMimeType(response, request.getUri());

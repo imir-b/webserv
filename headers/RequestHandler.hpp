@@ -1,27 +1,28 @@
+
 #pragma once
 
-/* HPP headers */
 #include "Request.hpp"
 #include "Response.hpp"
 #include "Config.hpp"
 
-class RequestHandler
-{
+class RequestHandler {
     public:
         RequestHandler();
         ~RequestHandler();
 
         Response process(const Request &request, const Config &config);
 
+        bool isCGI(const Request &request, const Config &config) const;
+
     private:
-        Response handleGet(Response responce, std::string filePath, const Config &config);
-        Response handlePost(Response responce, const Request &request, std::string filePath, const Config &config);
-        Response handleDelete(Response responce, std::string filePath, const Config &config);
-        Response handleMethodNotAllowed(Response responce);
+        Response handleGet(Response response, std::string filePath, const Config &config);
+        Response handlePost(Response response, const Request &request, std::string filePath, const Config &config);
+        Response handleDelete(Response response, std::string filePath, const Config &config);
+        Response handleMethodNotAllowed(Response response);
 
-		void setMimeType(Response &response, const string &uri);
-		bool isInsideRoot(const std::string& root, const std::string& candidatePath);
-		bool isPathTargetValid(const std::string &root, const std::string &filePath);
+        void setMimeType(Response &response, const std::string &uri);
+        bool isInsideRoot(const std::string& root, const std::string& candidatePath);
+        bool isPathTargetValid(const std::string &root, const std::string &filePath);
 
-		std::map<std::string, std::string> mimeTypesTable;
+        std::map<std::string, std::string> mimeTypesTable;
 };

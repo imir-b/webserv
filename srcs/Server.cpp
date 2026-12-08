@@ -1,8 +1,15 @@
 
 /* LibC includes */
 #include <arpa/inet.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+/* C++ Headers */
+#include <cerrno>
+#include <csignal>
 
 /* HPP headers */
+#include "../headers/CGIhandler.hpp"
 #include "../headers/Main.hpp"
 #include "../headers/Client.hpp"
 #include "../headers/Server.hpp"
@@ -12,7 +19,24 @@
 
 Server::Server(void) {}
 
-Server::~Server(void) {}
+Server::~Server(void)
+{
+    for (map<pid_t, CGIprocess *>::iterator it =
+             cgiProcesses.begin();
+         it != cgiProcesses.end(); ++it)
+    {
+        pid_t pid = it->first;
+
+        kill(pid, SIGKILL);
+
+        waitpid(pid, NULL, 0);
+
+        delete it->second;
+    }
+
+    for (size_t i = 0; i < fds.size(); ++i)
+        close(fds[i].fd);
+}
 
 /**
  * Utils
@@ -97,9 +121,14 @@ int Server::handleClient(Client &client)
 void Server::removeClient(size_t index)
 {
     int fd = fds[index].fd;
+
+    cancelClientCGI(fd);
+
     close(fd);
+
     clientListeners.erase(fd);
     clients.erase(fd);
+
     fds.erase(fds.begin() + index);
 }
 
@@ -229,17 +258,29 @@ int Server::sendResponse(Client &client)
 }
 
 /* Parse and process the client's HTTP request */
-bool Server::processClientRequest(size_t index, Client &client, bool peerClosed)
+
+bool Server::processClientRequest(
+    size_t index,
+    Client &client,
+    bool peerClosed
+)
 {
-    while (!client.getReadBuffer().empty()) {
+    while (!client.getReadBuffer().empty())
+    {
         size_t consumed = 0;
 
-        int ret = requestParser.parse(client.getReadBuffer(), client.getRequest(), consumed);
+        int ret = requestParser.parse(
+            client.getReadBuffer(),
+            client.getRequest(),
+            consumed
+        );
 
-        if (ret == INCOMPLETE_REQUEST) {
-            /* Client disconnected before completing the request */
-            if (peerClosed) {
-                if (sendErrorBadRequest(client) < 0) {
+        if (ret == INCOMPLETE_REQUEST)
+        {
+            if (peerClosed)
+            {
+                if (sendErrorBadRequest(client) < 0)
+                {
                     removeClient(index);
                     return true;
                 }
@@ -250,9 +291,10 @@ bool Server::processClientRequest(size_t index, Client &client, bool peerClosed)
             break;
         }
 
-        if (ret == INVALID_REQUEST || consumed == 0) {
-            /* Prepare a 400 Bad Request response */
-            if (sendErrorBadRequest(client) < 0) {
+        if (ret == INVALID_REQUEST || consumed == 0)
+        {
+            if (sendErrorBadRequest(client) < 0)
+            {
                 removeClient(index);
                 return true;
             }
@@ -261,26 +303,51 @@ bool Server::processClientRequest(size_t index, Client &client, bool peerClosed)
             break;
         }
 
-		// std::cout << "===========================================================================" << std::endl;
-		// std::cout << "FULL REQUEST HERE" << std::endl;
-		// std::cout << "===========================================================================" << std::endl;
-		//       cout << client.getRequest() << endl;
-		// std::cout << "===========================================================================" << std::endl;
+        const Config &config = selectConfig(
+            client.getRequest(),
+            client.getFd()
+        );
 
-        const Config &config = selectConfig(client.getRequest(), client.getFd());
-        Response response = requestHandler.process(client.getRequest(), config);
-        
+        // Retirer la requête du buffer.
         client.consumeReadBuffer(consumed);
-        if (!client.appendWriteBuffer(response.serialize())) {
-            return false; // supprimer le client proprement <<<---
+
+        // Vérifier si c'est un CGI.
+        if (requestHandler.isCGI(client.getRequest(), config))
+        {
+            if (startCGI(client, config) < 0)
+            {
+                Response response;
+
+                response.setStatusCode(HTTP_INTERNAL_SERVER_ERROR);
+                response.setHeader("Content-Type", "text/plain");
+                response.setHeader("Connection", "close");
+                response.setBody("500 CGI startup failed\n");
+
+                client.appendWriteBuffer(response.serialize());
+                client.setCloseAfterResponse(true);
+
+                fds[index].events |= POLLOUT;
+            }
+
+            // Pas de réponse maintenant.
+            // Elle sera créée à la fin du CGI.
+            return false;
         }
+
+        // Requête HTTP classique.
+        Response response = requestHandler.process(
+            client.getRequest(),
+            config
+        );
+
+        if (!client.appendWriteBuffer(response.serialize()))
+            return false;
+
         client.setCloseAfterResponse(true);
 
-        /* Enable POLLOUT when response is ready */
         if (!client.getWriteBuffer().empty())
             fds[index].events |= POLLOUT;
 
-        /* One request per connection for now */
         break;
     }
 
@@ -376,12 +443,17 @@ int Server::processEvents(void)
 {
     vector<int> listeningSockets;
 
-    for (size_t i = 0; i < fds.size(); ) {
+    size_t i = 0;
+
+    while (i < fds.size())
+    {
         int fd = fds[i].fd;
         short events = fds[i].revents;
 
-        if (isListeningSocket(fd)) {
-            if (events & (POLLERR | POLLHUP | POLLNVAL)) {
+        if (isListeningSocket(fd))
+        {
+            if (events & (POLLERR | POLLHUP | POLLNVAL))
+            {
                 cerr << "Listening socket error" << endl;
                 return -1;
             }
@@ -393,32 +465,452 @@ int Server::processEvents(void)
             continue;
         }
 
+        // Pipe CGI
+        if (cgiPipeToPid.find(fd) != cgiPipeToPid.end())
+        {
+            map<int, pid_t>::iterator pipeIt =
+                cgiPipeToPid.find(fd);
+
+            pid_t pid = pipeIt->second;
+
+            CGIprocess *cgi = cgiProcesses[pid];
+
+            if (fd == cgi->getStdinFd())
+            {
+                if (events & (POLLOUT | POLLERR | POLLHUP))
+                    processCGIStdinEvent(i);
+            }
+            else if (fd == cgi->getStdoutFd())
+            {
+                if (events & (POLLIN | POLLHUP | POLLERR))
+                    processCGIStdoutEvent(i);
+            }
+
+            // Le traitement peut avoir supprimé le FD.
+            if (i < fds.size() && fds[i].fd == fd)
+                ++i;
+
+            continue;
+        }
+
+        // Socket client
         if (processClientEvent(i))
             continue;
 
         ++i;
     }
 
-    for (size_t i = 0; i < listeningSockets.size(); i++) {
-        if (processNewConnections(listeningSockets[i]) < 0)
+    // Nouvelles connexions
+    for (size_t j = 0; j < listeningSockets.size(); ++j)
+    {
+        if (processNewConnections(listeningSockets[j]) < 0)
             return -1;
     }
 
     return 0;
 }
 
+void Server::addCGIPollFd(int fd, short events)
+{
+    struct pollfd pfd;
+
+    pfd.fd = fd;
+    pfd.events = events;
+    pfd.revents = 0;
+
+    fds.push_back(pfd);
+}
+
+void Server::removePollFd(int fd)
+{
+    for (size_t i = 0; i < fds.size(); ++i)
+    {
+        if (fds[i].fd == fd)
+        {
+            fds.erase(fds.begin() + i);
+            return;
+        }
+    }
+}
+
+int Server::findClientPollFd(int clientFd) const
+{
+    for (size_t i = 0; i < fds.size(); ++i)
+    {
+        if (fds[i].fd == clientFd)
+            return static_cast<int>(i);
+    }
+
+    return -1;
+}
+
+
+
+int Server::startCGI(Client &client, const Config &config)
+{
+    int clientFd = client.getFd();
+
+    // Un seul CGI par client
+    if (cgiClientToPid.find(clientFd) != cgiClientToPid.end())
+        return -1;
+
+    CGIprocess *cgi = cgiHandler.startCGI(
+        client.getRequest(),
+        config,
+        clientFd
+    );
+
+    if (cgi == NULL)
+        return -1;
+
+    pid_t pid = cgi->getPid();
+
+    cgiProcesses[pid] = cgi;
+
+    cgiClientToPid[clientFd] = pid;
+
+    // Le pipe stdin peut être absent si le body est vide.
+    if (cgi->getStdinFd() != -1) {
+        cgiPipeToPid[cgi->getStdinFd()] = pid;
+        addCGIPollFd(cgi->getStdinFd(), POLLOUT);
+    }
+
+    // Le pipe stdout est toujours surveillé.
+    cgiPipeToPid[cgi->getStdoutFd()] = pid;
+
+    addCGIPollFd(cgi->getStdoutFd(), POLLIN);
+
+    // Une seule requête par connexion :
+    // on arrête de surveiller les nouvelles données.
+    int clientIndex = findClientPollFd(clientFd);
+
+    if (clientIndex != -1)
+        fds[clientIndex].events &= ~POLLIN;
+
+    cout << "Started CGI process PID: " << pid << endl;
+
+    return 0;
+}
+
+
+void Server::processCGIStdinEvent(size_t index)
+{
+    int fd = fds[index].fd;
+
+    map<int, pid_t>::iterator mapIt =
+        cgiPipeToPid.find(fd);
+
+    if (mapIt == cgiPipeToPid.end())
+    {
+        removePollFd(fd);
+        return;
+    }
+
+    pid_t pid = mapIt->second;
+
+    map<pid_t, CGIprocess *>::iterator it =
+        cgiProcesses.find(pid);
+
+    if (it == cgiProcesses.end())
+    {
+        cgiPipeToPid.erase(mapIt);
+        removePollFd(fd);
+        close(fd);
+        return;
+    }
+
+    CGIprocess *cgi = it->second;
+
+    const string &body = cgi->getInputBuffer();
+
+    size_t offset = cgi->getInputOffset();
+
+    if (offset >= body.size())
+    {
+        cgi->closeStdin();
+
+        cgiPipeToPid.erase(mapIt);
+        removePollFd(fd);
+
+        return;
+    }
+
+    ssize_t bytes = write(fd, body.data() + offset, body.size() - offset);
+
+    if (bytes > 0)
+    {
+        cgi->advanceInputOffset(static_cast<size_t>(bytes));
+
+        if (cgi->getInputOffset() >= body.size()) {
+            cgi->closeStdin();
+
+            cgiPipeToPid.erase(fd);
+            removePollFd(fd);
+        }
+
+        return;
+    }
+
+    if (bytes == -1) {
+        if (errno == EINTR)
+            return;
+
+        if (errno == EAGAIN || errno == EWOULDBLOCK)
+            return;
+
+        // EPIPE ou autre erreur d'écriture.
+        cgi->closeStdin();
+
+        cgiPipeToPid.erase(fd);
+        removePollFd(fd);
+    }
+}
+
+
+void Server::processCGIStdoutEvent(size_t index)
+{
+    int fd = fds[index].fd;
+
+    map<int, pid_t>::iterator mapIt =
+        cgiPipeToPid.find(fd);
+
+    if (mapIt == cgiPipeToPid.end())
+    {
+        removePollFd(fd);
+        return;
+    }
+
+    pid_t pid = mapIt->second;
+
+    map<pid_t, CGIprocess *>::iterator it =
+        cgiProcesses.find(pid);
+
+    if (it == cgiProcesses.end())
+    {
+        cgiPipeToPid.erase(mapIt);
+        removePollFd(fd);
+        close(fd);
+        return;
+    }
+
+    CGIprocess *cgi = it->second;
+
+    char buffer[4096];
+
+    while (true) {
+        ssize_t bytes = read(fd, buffer, sizeof(buffer));
+
+        if (bytes > 0) {
+            cgi->appendOutput(buffer,static_cast<size_t>(bytes));
+            continue;
+        }
+
+        if (bytes == 0) {
+            cgi->closeStdout();
+            cgiPipeToPid.erase(fd);
+            removePollFd(fd);
+            return;
+        }
+
+        if (bytes == -1) {
+            if (errno == EINTR)
+                continue;
+
+            if (errno == EAGAIN || errno == EWOULDBLOCK)
+                return;
+
+            cgi->closeStdout();
+
+            cgiPipeToPid.erase(fd);
+            removePollFd(fd);
+
+            return;
+        }
+    }
+}
+
+
+void Server::finishCGI(pid_t pid)
+{
+    map<pid_t, CGIprocess *>::iterator it =
+        cgiProcesses.find(pid);
+
+    if (it == cgiProcesses.end())
+        return;
+
+    CGIprocess *cgi = it->second;
+
+    int clientFd = cgi->getClientFd();
+
+    Response response;
+
+    if (cgi->isTimedOut())
+    {
+        response.setStatusCode(HTTP_GATEWAY_TIMEOUT);
+        response.setHeader("Content-Type", "text/plain");
+        response.setBody("504 Gateway Timeout\n");
+    }
+    else if (cgi->getExitStatus() == -1 ||
+             !WIFEXITED(cgi->getExitStatus()) ||
+             WEXITSTATUS(cgi->getExitStatus()) != 0)
+    {
+        response.setStatusCode(HTTP_INTERNAL_SERVER_ERROR);
+        response.setHeader("Content-Type", "text/plain");
+        response.setBody("500 CGI execution failed\n");
+    }
+    else
+    {
+        response = cgiHandler.parseCGIoutput(
+            cgi->getOutputBuffer()
+        );
+    }
+
+    response.setHeader("Connection", "close");
+
+    // Le client peut avoir été déconnecté pendant le CGI.
+    map<int, Client>::iterator clientIt =
+        clients.find(clientFd);
+
+    if (clientFd != -1 && clientIt != clients.end())
+    {
+        Client &client = clientIt->second;
+
+        if (client.appendWriteBuffer(response.serialize()))
+        {
+            client.setCloseAfterResponse(true);
+
+            int clientIndex = findClientPollFd(clientFd);
+
+            if (clientIndex != -1)
+                fds[clientIndex].events |= POLLOUT;
+        }
+        else
+        {
+            // Le buffer du client ne peut pas recevoir la réponse.
+            int clientIndex = findClientPollFd(clientFd);
+
+            if (clientIndex != -1)
+                removeClient(static_cast<size_t>(clientIndex));
+        }
+    }
+
+    cgiClientToPid.erase(clientFd);
+
+    // Nettoyage des éventuels descripteurs encore ouverts.
+    int stdinFd = cgi->getStdinFd();
+    int stdoutFd = cgi->getStdoutFd();
+
+    if (stdinFd != -1)
+    {
+        cgiPipeToPid.erase(stdinFd);
+        removePollFd(stdinFd);
+    }
+
+    if (stdoutFd != -1)
+    {
+        cgiPipeToPid.erase(stdoutFd);
+        removePollFd(stdoutFd);
+    }
+
+    delete cgi;
+
+    cgiProcesses.erase(it);
+
+    cout << "CGI finished PID: " << pid << endl;
+}
+
+void Server::checkCGIProcesses()
+{
+    for (map<pid_t, CGIprocess *>::iterator it =
+             cgiProcesses.begin();
+         it != cgiProcesses.end(); )
+    {
+        CGIprocess *cgi = it->second;
+        pid_t pid = it->first;
+
+        // Timeout
+        if (!cgi->isChildExited() &&
+            !cgi->isTimedOut() &&
+            cgi->hasTimedOut())
+        {
+            cout << "CGI timeout PID: " << pid << endl;
+
+            cgi->setTimedOut(true);
+
+            kill(pid, SIGKILL);
+        }
+
+        // Récupération non bloquante du processus.
+        if (!cgi->isChildExited())
+        {
+            int status = 0;
+
+            pid_t ret = waitpid(pid, &status, WNOHANG);
+
+            if (ret == pid)
+            {
+                cgi->setChildExited(true);
+                cgi->setExitStatus(status);
+            }
+            else if (ret == -1 && errno == ECHILD)
+            {
+                cgi->setChildExited(true);
+                cgi->setExitStatus(-1);
+            }
+        }
+
+        if (cgi->isChildExited() && cgi->isStdoutClosed())
+        {
+            ++it;
+
+            finishCGI(pid);
+            continue;
+        }
+
+        ++it;
+    }
+}
+
+void Server::cancelClientCGI(int clientFd)
+{
+    map<int, pid_t>::iterator it =
+        cgiClientToPid.find(clientFd);
+
+    if (it == cgiClientToPid.end())
+        return;
+
+    pid_t pid = it->second;
+
+    map<pid_t, CGIprocess *>::iterator cgiIt =
+        cgiProcesses.find(pid);
+
+    if (cgiIt != cgiProcesses.end())
+    {
+        // Le CGI continue, mais ne doit plus répondre à ce client.
+        cgiIt->second->setClientFd(-1);
+    }
+
+    cgiClientToPid.erase(it);
+}
+
 /* Main event loop */
 int Server::run(void)
 {
     int status = 0;
-    
-    for (size_t i = 0; i < serverSockets.size(); i++)
+
+    for (size_t i = 0; i < serverSockets.size(); ++i)
         add_pollfd(fds, serverSockets[i].fd);
 
-    while (true) {
-        int ret = poll(&fds[0], fds.size(), -1);
+    while (true)
+    {
+        int ret = poll(
+            &fds[0],
+            fds.size(),
+            250
+        );
 
-        if (ret < 0) {
+        if (ret < 0)
+        {
             if (errno == EINTR)
                 continue;
 
@@ -427,15 +919,15 @@ int Server::run(void)
             break;
         }
 
-        if (processEvents() < 0) {
+        if (processEvents() < 0)
+        {
             status = 1;
             break;
         }
-    }
 
-    /* Close remaining client sockets */
-    for (size_t i = 1; i < fds.size(); ++i)
-        close(fds[i].fd);
+        // Vérification des CGI, même sans événement poll.
+        checkCGIProcesses();
+    }
 
     return status;
 }
@@ -504,6 +996,11 @@ int Server::setupSockets(void) {
 
         if (sock < 0)
             return -1;
+
+        int flags = fcntl(sock, F_GETFD);
+
+        if (flags != -1)
+            fcntl(sock, F_SETFD, flags | FD_CLOEXEC);
 
         ListeningSocket listening;
 
