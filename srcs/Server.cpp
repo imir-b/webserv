@@ -56,7 +56,7 @@ int set_nonblocking(int fd)
         return -1;
     }
 
-    return 0;
+    return 1;
 }
 
 /* Add a socket to pollfd */
@@ -192,7 +192,8 @@ int Server::processNewConnections(int listeningFd) {
         if (ret < 0)
             return -1;
 
-        break;
+        if (ret == 0)
+            break;
     }
 
     return 0;
@@ -268,11 +269,29 @@ bool Server::processClientRequest(
     while (!client.getReadBuffer().empty())
     {
         size_t consumed = 0;
+        size_t maxBodySize = MAX_READ_BUFFER_SIZE - MAX_HEADER_SIZE;
+
+        map<int, ListeningSocket>::const_iterator listener =
+            clientListeners.find(client.getFd());
+
+        if (listener != clientListeners.end())
+        {
+            for (size_t i = 0; i < configs.size(); ++i)
+            {
+                if (configs[i].getHost() == listener->second.host &&
+                    configs[i].getListen() == listener->second.port)
+                {
+                    maxBodySize = configs[i].getClientMaxBodySize();
+                    break;
+                }
+            }
+        }
 
         int ret = requestParser.parse(
             client.getReadBuffer(),
             client.getRequest(),
-            consumed
+            consumed,
+            maxBodySize
         );
 
         if (ret == INCOMPLETE_REQUEST)
@@ -293,7 +312,34 @@ bool Server::processClientRequest(
 
         if (ret == INVALID_REQUEST || consumed == 0)
         {
-            if (sendErrorBadRequest(client) < 0)
+            int sendResult;
+
+            if (client.getRequest().getStatus() == 413)
+            {
+                Response response;
+                response.setStatusCode(HTTP_PAYLOAD_TOO_LARGE);
+                response.setHeader("Content-Type", "text/plain");
+                response.setHeader("Connection", "close");
+                response.setBody("413 Content Too Large\n");
+                sendResult = client.appendWriteBuffer(response.serialize()) ? 0 : -1;
+                client.setCloseAfterResponse(true);
+            }
+            else if (client.getRequest().getStatus() == 414)
+            {
+                Response response;
+                response.setStatusCode(HTTP_URI_TOO_LONG);
+                response.setHeader("Content-Type", "text/plain");
+                response.setHeader("Connection", "close");
+                response.setBody("414 URI Too Long\n");
+                sendResult = client.appendWriteBuffer(response.serialize()) ? 0 : -1;
+                client.setCloseAfterResponse(true);
+            }
+            else
+            {
+                sendResult = sendErrorBadRequest(client);
+            }
+
+            if (sendResult < 0)
             {
                 removeClient(index);
                 return true;
@@ -310,6 +356,26 @@ bool Server::processClientRequest(
 
         // Retirer la requête du buffer.
         client.consumeReadBuffer(consumed);
+
+        if (client.getRequest().getBody().size() >
+            config.getClientMaxBodySize())
+        {
+            Response response;
+            response.setStatusCode(HTTP_PAYLOAD_TOO_LARGE);
+            response.setHeader("Content-Type", "text/plain");
+            response.setHeader("Connection", "close");
+            response.setBody("413 Content Too Large\n");
+
+            if (!client.appendWriteBuffer(response.serialize()))
+            {
+                removeClient(index);
+                return true;
+            }
+
+            client.setCloseAfterResponse(true);
+            fds[index].events |= POLLOUT;
+            return false;
+        }
 
         // Vérifier si c'est un CGI.
         if (requestHandler.isCGI(client.getRequest(), config))
@@ -340,15 +406,35 @@ bool Server::processClientRequest(
             config
         );
 
+        bool closeConnection =
+            client.getRequest().getHttpVersion() == "HTTP/1.0";
+
+        string connection = client.getRequest().getHeader("connection");
+        for (size_t i = 0; i < connection.size(); ++i)
+            connection[i] = static_cast<char>(tolower(static_cast<unsigned char>(connection[i])));
+
+        if (connection.find("close") != string::npos)
+            closeConnection = true;
+
+        if (closeConnection)
+        {
+            client.setCloseAfterResponse(true);
+            response.setHeader("Connection", "close");
+        }
+        else
+        {
+            client.setCloseAfterResponse(false);
+            response.setHeader("Connection", "keep-alive");
+        }
+
         if (!client.appendWriteBuffer(response.serialize()))
             return false;
-
-        client.setCloseAfterResponse(true);
 
         if (!client.getWriteBuffer().empty())
             fds[index].events |= POLLOUT;
 
-        break;
+        if (closeConnection)
+            break;
     }
 
     return false;

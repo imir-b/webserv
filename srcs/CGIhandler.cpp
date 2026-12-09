@@ -9,6 +9,7 @@
 #include <sys/wait.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <cctype>
 
 CGIhandler::CGIhandler() {}
 
@@ -37,9 +38,17 @@ void CGIhandler::buildEnv(const Request &request, const Config &config) {
     }
 
     env.push_back("CONTENT_LENGTH=" + contentLength);
-    env.push_back("CONTENT_TYPE=" + request.getHeader("Content-Type"));
+    env.push_back("CONTENT_TYPE=" + request.getHeader("content-type"));
     env.push_back("SCRIPT_NAME=" + scriptName);
     env.push_back("SCRIPT_FILENAME=" + config.getRoot() + scriptName);
+    env.push_back("PATH_INFO=" + scriptName);
+    env.push_back("SERVER_NAME=" + config.getServerName());
+    {
+        ostringstream port;
+        port << config.getListen();
+        env.push_back("SERVER_PORT=" + port.str());
+    }
+    env.push_back("REMOTE_ADDR=127.0.0.1");
     env.push_back("SERVER_PROTOCOL=" + request.getHttpVersion());
 	env.push_back("GATEWAY_INTERFACE=CGI/1.1");
     env.push_back("SERVER_SOFTWARE=webserv/1.0");
@@ -199,6 +208,9 @@ Response CGIhandler::parseCGIoutput(const string &cgiOutput) {
 
         string key = line.substr(0, colon);
         string value = line.substr(colon + 1);
+        string lowerKey = key;
+        for (size_t i = 0; i < lowerKey.size(); ++i)
+            lowerKey[i] = static_cast<char>(tolower(static_cast<unsigned char>(lowerKey[i])));
 
         size_t first = value.find_first_not_of(" \t");
 
@@ -207,13 +219,13 @@ Response CGIhandler::parseCGIoutput(const string &cgiOutput) {
         else
             value.clear();
 
-        if (key == "Status") {
+        if (lowerKey == "status") {
             istringstream statusStream(value);
             statusStream >> statusCode;
             continue;
         }
 
-        if (key != "Connection" && key != "Content-Length") {
+        if (lowerKey != "connection" && lowerKey != "content-length") {
             response.setHeader(key, value);
         }
     }

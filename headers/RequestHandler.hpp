@@ -15,10 +15,11 @@ class RequestHandler {
         bool isCGI(const Request &request, const Config &config) const;
 
     private:
-        Response handleGet(Response response, std::string filePath, const Config &config);
+        Response handleGet(Response response, std::string filePath, const Config &config,
+                           const std::string &uri);
         Response handlePost(Response response, const Request &request, std::string filePath, const Config &config);
         Response handleDelete(Response response, std::string filePath, const Config &config);
-        Response handleMethodNotAllowed(Response response);
+        Response handleMethodNotAllowed(Response response, const LocationConfig *location);
 
         void setMimeType(Response &response, const std::string &uri);
         bool isInsideRoot(const std::string& root, const std::string& candidatePath);

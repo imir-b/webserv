@@ -9,7 +9,7 @@
 
 /* Buffer limits */
 #define MAX_HEADER_SIZE (16 * 1024)       // 16 KiB
-#define MAX_BODY_SIZE (1024 * 1024)       // 1 MiB
+#define MAX_BODY_SIZE (16 * 1024 * 1024)  // 16 MiB
 #define MAX_READ_BUFFER_SIZE (MAX_HEADER_SIZE + MAX_BODY_SIZE)
 #define MAX_WRITE_BUFFER_SIZE (1024 * 1024) // 1 MiB
 

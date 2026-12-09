@@ -6,7 +6,7 @@
 #include "../headers/Response.hpp"
 
 /* Constructor */
-Response::Response() : statusCode(HTTP_OK) {}
+Response::Response() : statusCode(HTTP_OK), suppressBody(false) {}
 
 Response::~Response() {}
 
@@ -28,6 +28,11 @@ void Response::setBody(const string &body)
     this->body = body;
 }
 
+void Response::setSuppressBody(bool suppress)
+{
+    suppressBody = suppress;
+}
+
 /* Get HTTP reason phrase corresponding to status code */
 string Response::getReasonPhrase(void) const
 {
@@ -38,6 +43,12 @@ string Response::getReasonPhrase(void) const
 
         case HTTP_CREATED:
             return "Created";
+
+        case HTTP_NO_CONTENT:
+            return "No Content";
+
+        case HTTP_URI_TOO_LONG:
+            return "URI Too Long";
 
         case HTTP_BAD_REQUEST:
             return "Bad Request";
@@ -92,7 +103,8 @@ string Response::serialize(void) const
     response << "\r\n";
 
     /* Response body */
-    response << body;
+    if (!suppressBody)
+        response << body;
 
     return response.str();
 }

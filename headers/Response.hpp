@@ -11,7 +11,9 @@ enum HttpStatusCode
 {
     HTTP_OK = 200,
     HTTP_CREATED = 201,
+    HTTP_NO_CONTENT = 204,
     HTTP_BAD_REQUEST = 400,
+    HTTP_URI_TOO_LONG = 414,
     HTTP_FORBIDDEN = 403,
     HTTP_NOT_FOUND = 404,
     HTTP_METHOD_NOT_ALLOWED = 405,
@@ -28,6 +30,7 @@ class Response
         int statusCode;
         map<string, string> headers;
         string body;
+        bool suppressBody;
 
     public:
         /* Constructor */
@@ -38,6 +41,7 @@ class Response
         void setStatusCode(int code);
         void setHeader(const string& name, const string& value);
         void setBody(const string& body);
+        void setSuppressBody(bool suppress);
 
         /* Methods */
         string getReasonPhrase() const;

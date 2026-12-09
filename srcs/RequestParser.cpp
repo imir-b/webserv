@@ -8,6 +8,7 @@
 
 /* HPP headers */
 #include "../headers/RequestParser.hpp"
+#include "../headers/Main.hpp"
 
 using namespace std;
 
@@ -96,6 +97,12 @@ int RequestParser::parseRequestLine(const string& line, Request& request)
     if (uri.empty())
         return INVALID_REQUEST;
 
+    if (uri.size() > 8192)
+    {
+        request.setStatus(414);
+        return INVALID_REQUEST;
+    }
+
     for (size_t i = 0; i < uri.size(); ++i)
     {
         unsigned char c = uri[i];
@@ -133,9 +140,13 @@ int RequestParser::validateHeaders(Request& request)
         request.hasHeader("content-length"))
         return INVALID_REQUEST;
 
-    /* Chunked encoding is not implemented yet */
     if (request.hasHeader("transfer-encoding"))
-        return INVALID_REQUEST;
+    {
+        string transferEncoding = toLower(trim(request.getHeader("transfer-encoding")));
+
+        if (transferEncoding != "chunked")
+            return INVALID_REQUEST;
+    }
 
     return COMPLETE_REQUEST;
 }
@@ -207,9 +218,33 @@ int RequestParser::parseHeaders(const string& buffer, size_t start, size_t end, 
         /* Normalize the header name to lowercase */
         name = toLower(name);
 
-        /* Reject duplicate headers in this initial implementation */
-        if (request.hasHeader(name)) // Certains headers HTTP peuvent légitimement apparaître plusieurs fois <<<---
-            return INVALID_REQUEST;
+        if (request.hasHeader(name))
+        {
+            if (name == "host")
+                return INVALID_REQUEST;
+
+            if (name == "content-length")
+            {
+                string previous = trim(request.getHeader(name));
+                if (previous != value)
+                    return INVALID_REQUEST;
+            }
+            else if (name == "transfer-encoding")
+            {
+                string previous = trim(request.getHeader(name));
+                if (previous.empty())
+                    request.addHeader(name, value);
+                else
+                    request.addHeader(name, previous + "," + value);
+            }
+            else
+            {
+                request.addHeader(name, request.getHeader(name) + ", " + value);
+            }
+
+            pos = lineEnd + 2;
+            continue;
+        }
 
         request.addHeader(name, value);
 
@@ -220,7 +255,106 @@ int RequestParser::parseHeaders(const string& buffer, size_t start, size_t end, 
 }
 
 /* Main function to parse the request and validate its grammar */
-int RequestParser::parse(const string& buffer, Request& request, size_t& consumed)
+int RequestParser::parseChunkedBody(const string& buffer, size_t bodyStart,
+                                    Request& request, size_t& consumed,
+                                    size_t maxBodySize)
+{
+    size_t pos = bodyStart;
+    string decoded;
+
+    while (true)
+    {
+        size_t lineEnd = buffer.find("\r\n", pos);
+        if (lineEnd == string::npos)
+            return INCOMPLETE_REQUEST;
+
+        string sizeLine = buffer.substr(pos, lineEnd - pos);
+        if (sizeLine.empty())
+            return INVALID_REQUEST;
+
+        size_t extension = sizeLine.find(';');
+        if (extension != string::npos)
+            sizeLine.erase(extension);
+
+        size_t chunkSize = 0;
+        if (sizeLine.empty())
+            return INVALID_REQUEST;
+
+        for (size_t i = 0; i < sizeLine.size(); ++i)
+        {
+            char c = sizeLine[i];
+            unsigned int digit;
+
+            if (c >= '0' && c <= '9')
+                digit = c - '0';
+            else if (c >= 'A' && c <= 'F')
+                digit = c - 'A' + 10;
+            else if (c >= 'a' && c <= 'f')
+                digit = c - 'a' + 10;
+            else
+                return INVALID_REQUEST;
+
+            if (chunkSize > (numeric_limits<size_t>::max() - digit) / 16)
+                return INVALID_REQUEST;
+
+            chunkSize = chunkSize * 16 + digit;
+        }
+
+        pos = lineEnd + 2;
+
+        if (chunkSize == 0)
+        {
+            while (true)
+            {
+                if (pos + 1 >= buffer.size())
+                    return INCOMPLETE_REQUEST;
+
+                size_t trailerEnd = buffer.find("\r\n", pos);
+                if (trailerEnd == string::npos)
+                    return INCOMPLETE_REQUEST;
+
+                if (trailerEnd == pos)
+                {
+                    consumed = pos + 2;
+                    request.setBody(decoded);
+                    return COMPLETE_REQUEST;
+                }
+
+                string trailer = buffer.substr(pos, trailerEnd - pos);
+                size_t colon = trailer.find(':');
+                if (colon == string::npos || colon == 0)
+                    return INVALID_REQUEST;
+
+                pos = trailerEnd + 2;
+            }
+        }
+
+        if (chunkSize > maxBodySize ||
+            decoded.size() > maxBodySize - chunkSize)
+        {
+            request.setStatus(413);
+            return INVALID_REQUEST;
+        }
+
+        if (pos > buffer.size() ||
+            chunkSize > buffer.size() - pos)
+            return INCOMPLETE_REQUEST;
+
+        decoded.append(buffer.data() + pos, chunkSize);
+        pos += chunkSize;
+
+        if (pos + 2 > buffer.size())
+            return INCOMPLETE_REQUEST;
+
+        if (buffer[pos] != '\r' || buffer[pos + 1] != '\n')
+            return INVALID_REQUEST;
+
+        pos += 2;
+    }
+}
+
+int RequestParser::parse(const string& buffer, Request& request, size_t& consumed,
+                         size_t maxBodySize)
 {
     consumed = 0;
 
@@ -228,7 +362,14 @@ int RequestParser::parse(const string& buffer, Request& request, size_t& consume
     size_t headerEnd = buffer.find("\r\n\r\n");
 
     if (headerEnd == string::npos)  
+    {
+        if (buffer.size() > MAX_HEADER_SIZE)
+            return INVALID_REQUEST;
         return INCOMPLETE_REQUEST;
+    }
+
+    if (headerEnd + 4 > MAX_HEADER_SIZE)
+        return INVALID_REQUEST;
 
     /* Find the request line */
     size_t lineEnd = buffer.find("\r\n");
@@ -269,6 +410,15 @@ int RequestParser::parse(const string& buffer, Request& request, size_t& consume
 
     /* Check whether the complete body has been received */
     size_t bodyStart = headerEnd + 4;
+
+    if (request.hasHeader("transfer-encoding"))
+        return parseChunkedBody(buffer, bodyStart, request, consumed, maxBodySize);
+
+    if (contentLength > maxBodySize)
+    {
+        request.setStatus(413);
+        return INVALID_REQUEST;
+    }
 
     if (contentLength > buffer.size() - bodyStart)
         return INCOMPLETE_REQUEST;

@@ -9,6 +9,7 @@
 #include <climits>
 #include <cstdlib>
 #include <sys/stat.h>
+#include <dirent.h>
 
 /* Constructor */
 
@@ -139,6 +140,8 @@ static bool methodAllowed(const LocationConfig *loc, const std::string &method)
     {
         if (methods[i] == method)
             return true;
+        if (method == "HEAD" && methods[i] == "GET")
+            return true;
     }
     return false;
 }
@@ -177,6 +180,67 @@ bool RequestHandler::isCGI(const Request &request, const Config &config) const
         || extension == "sh";
 }
 
+static bool percentDecode(const std::string &input, std::string &output)
+{
+    output.clear();
+
+    for (size_t i = 0; i < input.size(); ++i)
+    {
+        unsigned char c = static_cast<unsigned char>(input[i]);
+
+        if (c == '%')
+        {
+            if (i + 2 >= input.size())
+                return false;
+
+            char hex[3] = { input[i + 1], input[i + 2], '\0' };
+            char *end = NULL;
+            long value = strtol(hex, &end, 16);
+
+            if (end == NULL || *end != '\0')
+                return false;
+
+            c = static_cast<unsigned char>(value);
+            i += 2;
+        }
+
+        if (c == 0 || c == '\\')
+            return false;
+        if (c == '%' )
+            return false;
+
+        output.push_back(static_cast<char>(c));
+    }
+
+    return true;
+}
+
+static bool hasTraversal(const std::string &path)
+{
+    size_t pos = 0;
+
+    while (pos <= path.size())
+    {
+        size_t slash = path.find('/', pos);
+        std::string segment;
+
+        if (slash == std::string::npos)
+            segment = path.substr(pos);
+        else
+            segment = path.substr(pos, slash - pos);
+
+        if (segment == ".." || segment == ".")
+            return true;
+
+        if (slash == std::string::npos)
+            break;
+
+        pos = slash + 1;
+    }
+
+    return false;
+}
+
 /* Process the client's request and prepare the HTTP response */
 Response RequestHandler::process(const Request &request, const Config &config)
 {
@@ -185,13 +249,25 @@ Response RequestHandler::process(const Request &request, const Config &config)
 	const LocationConfig *loc = findLocation(config, request.getUri());
 
 	if (!methodAllowed(loc, request.getMethod()))
-		return handleMethodNotAllowed(response);
+		return handleMethodNotAllowed(response, loc);
 	// std::cout << request.getUri() << std::endl;
 	
 
 	string rawUri = request.getUri();
 	size_t queryPos = rawUri.find('?');
 	string uri = (queryPos != string::npos) ? rawUri.substr(0, queryPos) : rawUri;
+    std::string decodedUri;
+
+    if (!percentDecode(uri, decodedUri) || hasTraversal(decodedUri))
+    {
+        response.setStatusCode(HTTP_FORBIDDEN);
+        response.setHeader("Content-Type", "text/plain");
+        response.setHeader("Connection", "close");
+        response.setBody("403 Forbidden\n");
+        return response;
+    }
+
+    uri = decodedUri;
 
 
 	// is cgi ?
@@ -206,8 +282,13 @@ Response RequestHandler::process(const Request &request, const Config &config)
 
 	setMimeType(response, request.getUri());
 
-    if (request.getMethod() == "GET")
-        return handleGet(response, filePath, config);
+    if (request.getMethod() == "GET" || request.getMethod() == "HEAD")
+    {
+        response = handleGet(response, filePath, config, uri);
+        if (request.getMethod() == "HEAD")
+            response.setSuppressBody(true);
+        return response;
+    }
 
     if (request.getMethod() == "POST")
         return handlePost(response, request, filePath, config);
@@ -215,18 +296,32 @@ Response RequestHandler::process(const Request &request, const Config &config)
     if (request.getMethod() == "DELETE")
         return handleDelete(response, filePath, config);
 
-    return handleMethodNotAllowed(response);
+    return handleMethodNotAllowed(response, loc);
 }
 
 /* Handle unsupported HTTP method */
-Response RequestHandler::handleMethodNotAllowed(Response response)
+Response RequestHandler::handleMethodNotAllowed(Response response, const LocationConfig *location)
 {
-	(void)response;
-
     response.setStatusCode(HTTP_METHOD_NOT_ALLOWED);
     response.setHeader("Content-Type", "text/plain");
     response.setHeader("Connection", "close");
-    response.setHeader("Allow", "GET, POST, DELETE");
+
+    std::string allow;
+    if (location)
+    {
+        const std::vector<std::string> &methods = location->getAllowedMethods();
+        for (size_t i = 0; i < methods.size(); ++i)
+        {
+            if (!allow.empty())
+                allow += ", ";
+            allow += methods[i];
+        }
+    }
+
+    if (allow.empty())
+        allow = "GET, POST, DELETE";
+
+    response.setHeader("Allow", allow);
 
     response.setBody("405 Method Not Allowed\n");
 
@@ -246,15 +341,76 @@ Response RequestHandler::handleMethodNotAllowed(Response response)
 // 500 Internal Server Error	Erreur interne
 
 /* Handle GET request */
-Response RequestHandler::handleGet(Response response, std::string filePath, const Config &config)
+Response RequestHandler::handleGet(Response response, std::string filePath,
+                                   const Config &config, const std::string &uri)
 {
 	struct stat st;
-	if (!filePath.empty() && (filePath[filePath.length() - 1] == '/' || (stat(filePath.c_str(), &st) == 0 && S_ISDIR(st.st_mode)))) {
-		if (filePath[filePath.length() - 1] != '/')
-			filePath += '/';
-		filePath += "index.html"; // Serve index.html for directory requests
-		response.setHeader("Content-Type", "text/html");
-	}
+	if (!filePath.empty() && (filePath[filePath.length() - 1] == '/' ||
+        (stat(filePath.c_str(), &st) == 0 && S_ISDIR(st.st_mode))))
+    {
+        if (filePath[filePath.length() - 1] != '/')
+            filePath += '/';
+
+        const LocationConfig *location = findLocation(config, uri);
+        std::string indexName = location ? location->getIndex() : config.getIndex();
+        if (indexName.empty())
+            indexName = "index.html";
+
+        std::string indexPath = filePath + indexName;
+        if (stat(indexPath.c_str(), &st) == 0 && S_ISREG(st.st_mode))
+        {
+            filePath = indexPath;
+            response.setHeader("Content-Type", "text/html");
+        }
+        else
+        {
+            if (!location || !location->getAutoIndex())
+            {
+                response.setStatusCode(HTTP_FORBIDDEN);
+                response.setHeader("Content-Type", "text/plain");
+                response.setHeader("Connection", "close");
+                response.setBody("403 Forbidden\n");
+                return response;
+            }
+
+            std::string directoryPath = filePath;
+            DIR *dir = opendir(directoryPath.c_str());
+            if (!dir)
+            {
+                response.setStatusCode(HTTP_NOT_FOUND);
+                response.setHeader("Content-Type", "text/plain");
+                response.setHeader("Connection", "close");
+                response.setBody("404 Not Found\n");
+                return response;
+            }
+
+            std::string body =
+                "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Index</title></head><body><ul>";
+            struct dirent *entry;
+
+            while ((entry = readdir(dir)) != NULL)
+            {
+                std::string name = entry->d_name;
+                if (name == "." || name == "..")
+                    continue;
+
+                body += "<li><a href=\"";
+                body += name;
+                body += "\">";
+                body += name;
+                body += "</a></li>";
+            }
+
+            closedir(dir);
+            body += "</ul></body></html>";
+
+            response.setStatusCode(HTTP_OK);
+            response.setHeader("Content-Type", "text/html");
+            response.setHeader("Connection", "close");
+            response.setBody(body);
+            return response;
+        }
+    }
 
 	if (stat(filePath.c_str(), &st) != 0)
 	{

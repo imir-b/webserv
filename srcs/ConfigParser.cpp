@@ -124,7 +124,8 @@ static int parse_location(LocationConfig &config, vector<string> &tokens, size_t
             pos++;
 
             while (pos < tokens.size() && tokens[pos] != ";") {
-                if (tokens[pos] != "GET" && tokens[pos] != "POST" && tokens[pos] != "DELETE")
+                if (tokens[pos] != "GET" && tokens[pos] != "POST" &&
+                    tokens[pos] != "DELETE" && tokens[pos] != "HEAD")
                     return -1;
                 methods.push_back(tokens[pos]);
                 pos++;
