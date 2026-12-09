@@ -81,5 +81,7 @@ The configuration syntax and supported directives depend on the implementation.
 
 # Resources
 https://bousk.developpez.com/cours/reseau-c++/TCP/01-premiers-pas/
+
 https://www.rfc-editor.org/info/rfc9110/
+
 https://nginx.org/en/docs/beginners_guide.html
