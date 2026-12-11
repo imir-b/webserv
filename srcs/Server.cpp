@@ -152,7 +152,8 @@ int Server::acceptClient(int listeningFd) {
         //     return 0;
 
         perror("accept");
-        return -1;
+        // return -1;
+        return 0;
     }
 
     if (set_nonblocking(clientSocket) < 0) {
@@ -739,11 +740,11 @@ void Server::processCGIStdinEvent(size_t index)
     }
 
     if (bytes == -1) {
-        // if (errno == EINTR)
-        //     return;
+        if (errno == EINTR)
+            return;
 
-        // if (errno == EAGAIN || errno == EWOULDBLOCK)
-        //     return;
+        if (errno == EAGAIN || errno == EWOULDBLOCK)
+            return;
 
         // EPIPE ou autre erreur d'écriture.
         cgi->closeStdin();
@@ -800,11 +801,11 @@ void Server::processCGIStdoutEvent(size_t index)
         }
 
         if (bytes == -1) {
-            // if (errno == EINTR)
-            //     continue;
-            //
-            // if (errno == EAGAIN || errno == EWOULDBLOCK)
-            //     return;
+            if (errno == EINTR)
+                continue;
+
+            if (errno == EAGAIN || errno == EWOULDBLOCK)
+                return;
 
             cgi->closeStdout();
 
