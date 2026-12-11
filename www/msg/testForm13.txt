@@ -1,0 +1,2 @@
+aaaaaabcbb
+ecrit par : test recv -1

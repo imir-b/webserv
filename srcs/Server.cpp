@@ -5,7 +5,7 @@
 #include <unistd.h>
 
 /* C++ Headers */
-#include <cerrno>
+// #include <cerrno>
 #include <csignal>
 
 /* HPP headers */
@@ -103,12 +103,13 @@ int Server::handleClient(Client &client)
         }
 
         /* Call interrupted by a signal */
-        if (errno == EINTR)
-            continue;
+        // if (errno == EINTR)
+        //     continue;
 
         /* All disponible data has been receive */
-        if (errno == EAGAIN || errno == EWOULDBLOCK)
-            return CLIENT_CONNECTED;
+        // if (errno == EAGAIN || errno == EWOULDBLOCK)
+		if (bytes == -1)
+			return CLIENT_CONNECTED;
 
         perror("recv");
         return CLIENT_ERROR;
@@ -147,8 +148,8 @@ int Server::acceptClient(int listeningFd) {
     int clientSocket = accept(listeningFd, NULL, NULL);
 
     if (clientSocket < 0) {
-        if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)
-            return 0;
+        // if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)
+        //     return 0;
 
         perror("accept");
         return -1;
@@ -240,12 +241,12 @@ int Server::sendResponse(Client &client)
             return -1;
 
         /* Call interrupted by a signal */
-        if (errno == EINTR)
-            continue;
+        // if (errno == EINTR)
+        //     continue;
 
         /* Socket temporarily unavailable */
-        if (errno == EAGAIN || errno == EWOULDBLOCK)
-            return 0;
+        // if (errno == EAGAIN || errno == EWOULDBLOCK)
+        //     return 0;
 
         perror("send");
         return -1;
@@ -738,11 +739,11 @@ void Server::processCGIStdinEvent(size_t index)
     }
 
     if (bytes == -1) {
-        if (errno == EINTR)
-            return;
+        // if (errno == EINTR)
+        //     return;
 
-        if (errno == EAGAIN || errno == EWOULDBLOCK)
-            return;
+        // if (errno == EAGAIN || errno == EWOULDBLOCK)
+        //     return;
 
         // EPIPE ou autre erreur d'écriture.
         cgi->closeStdin();
@@ -799,11 +800,11 @@ void Server::processCGIStdoutEvent(size_t index)
         }
 
         if (bytes == -1) {
-            if (errno == EINTR)
-                continue;
-
-            if (errno == EAGAIN || errno == EWOULDBLOCK)
-                return;
+            // if (errno == EINTR)
+            //     continue;
+            //
+            // if (errno == EAGAIN || errno == EWOULDBLOCK)
+            //     return;
 
             cgi->closeStdout();
 
@@ -938,7 +939,8 @@ void Server::checkCGIProcesses()
                 cgi->setChildExited(true);
                 cgi->setExitStatus(status);
             }
-            else if (ret == -1 && errno == ECHILD)
+            // else if (ret == -1 && errno == ECHILD)
+            else if (ret == -1)
             {
                 cgi->setChildExited(true);
                 cgi->setExitStatus(-1);
@@ -997,8 +999,8 @@ int Server::run(void)
 
         if (ret < 0)
         {
-            if (errno == EINTR)
-                continue;
+            // if (errno == EINTR)
+            //     continue;
 
             perror("poll");
             status = 1;
