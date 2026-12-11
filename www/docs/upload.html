@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Upload Drag &amp; Drop</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; }
+    #drop {
+      border: 2px dashed #9ca3af;
+      border-radius: 10px;
+      padding: 2.5rem 1rem;
+      text-align: center;
+      cursor: pointer;
+      margin: 1rem 0;
+    }
+    #drop.over { border-color: #0b57d0; background: #eff6ff; }
+    #status { margin-top: 1rem; font-weight: 500; }
+  </style>
+</head>
+<body>
+  <p><a href="/">&larr; Accueil</a> · <a href="/uploads/">Voir /uploads/</a></p>
+  <h1>Upload de fichier</h1>
+
+  <div id="drop">
+    Glisse un fichier ici ou clique pour choisir
+    <input id="fileInput" type="file" hidden>
+  </div>
+
+  <div id="status"></div>
+
+  <script>
+    const drop = document.getElementById("drop");
+    const input = document.getElementById("fileInput");
+    const status = document.getElementById("status");
+
+    drop.addEventListener("click", () => input.click());
+    input.addEventListener("change", () => {
+      if (input.files.length > 0) sendFile(input.files[0]);
+    });
+
+    ["dragenter", "dragover"].forEach((ev) => {
+      drop.addEventListener(ev, (e) => {
+        e.preventDefault();
+        drop.classList.add("over");
+      });
+    });
+
+    ["dragleave", "drop"].forEach((ev) => {
+      drop.addEventListener(ev, (e) => {
+        e.preventDefault();
+        drop.classList.remove("over");
+      });
+    });
+
+    drop.addEventListener("drop", (e) => {
+      const file = e.dataTransfer.files[0];
+      if (file) sendFile(file);
+    });
+
+    function sendFile(file) {
+      status.textContent = `Envoi de ${file.name}...`;
+      fetch(`/cgi-bin/upload.py?filename=${encodeURIComponent(file.name)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: file
+      })
+        .then((r) => r.text().then((txt) => ({ ok: r.ok, txt })))
+        .then(({ ok, txt }) => {
+          status.textContent = ok ? `OK : ${txt}` : `Erreur : ${txt}`;
+        })
+        .catch(() => {
+          status.textContent = "Erreur réseau lors de l'upload.";
+        });
+    }
+  </script>
+</body>
+</html>
