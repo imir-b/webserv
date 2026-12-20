@@ -370,6 +370,7 @@ Response RequestHandler::handleGet(Response response, std::string filePath,
                 response.setHeader("Content-Type", "text/plain");
                 response.setHeader("Connection", "close");
                 response.setBody("403 Forbidden\n");
+				cout << "here 403\n";
                 return response;
             }
 
@@ -381,6 +382,7 @@ Response RequestHandler::handleGet(Response response, std::string filePath,
                 response.setHeader("Content-Type", "text/plain");
                 response.setHeader("Connection", "close");
                 response.setBody("404 Not Found\n");
+				cout << "here\n";
                 return response;
             }
 
@@ -426,6 +428,7 @@ Response RequestHandler::handleGet(Response response, std::string filePath,
 		response.setHeader("Content-Type", "text/plain");
 		response.setHeader("Connection", "close");
 		response.setBody("404 Not Found\n");
+		cout << "in fact here\n";
 		return response;
 	}
 
@@ -450,7 +453,7 @@ Response RequestHandler::handleGet(Response response, std::string filePath,
 		response.setBody("500 Internal Server Error\n");
 	}
     response.setHeader("Connection", "close");
-	std::cout << "RESPONSE:\n" << response.serialize() << std::endl; // <<<--- debug
+	// std::cout << "RESPONSE:\n" << response.serialize() << std::endl; // <<<--- debug
 	return response;
 }
 
