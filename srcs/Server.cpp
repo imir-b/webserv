@@ -221,6 +221,7 @@ int Server::sendResponse(Client &client)
 
         if (bytes > 0) {
             client.addBytesSent(static_cast<size_t>(bytes));
+			client.touchActivity();
             ++sendCount;
             continue;
         }
@@ -838,6 +839,45 @@ void Server::cancelClientCGI(int clientFd)
     cgiClientToPid.erase(it);
 }
 
+void Server::checkClientTimeouts(time_t timeoutSeconds)
+{
+    for (size_t i = fds.size(); i > 0; --i)
+    {
+        size_t index = i - 1;
+        int fd = fds[index].fd;
+
+        if (isListeningSocket(fd) || cgiPipeToPid.find(fd) != cgiPipeToPid.end())
+            continue;
+
+        map<int, Client>::iterator it = clients.find(fd);
+        if (it == clients.end())
+            continue;
+
+        Client &client = it->second;
+        if (!client.hasTimedOut(timeoutSeconds))
+            continue;
+
+        if (!client.getReadBuffer().empty() && client.getWriteBuffer().empty() &&
+            !client.shouldCloseAfterResponse())
+        {
+            Response response;
+            response.setStatusCode(HTTP_REQUEST_TIMEOUT);
+            response.setHeader("Content-Type", "text/plain");
+            response.setHeader("Connection", "close");
+            response.setBody("408 Request Timeout\n");
+
+            if (client.appendWriteBuffer(response.serialize()))
+            {
+                client.setCloseAfterResponse(true);
+                fds[index].events |= POLLOUT;
+                client.touchActivity();
+                continue;
+            }
+        }
+
+        removeClient(index);
+    }
+}
 /* Main event loop */
 int Server::run(void)
 {
@@ -864,6 +904,7 @@ int Server::run(void)
         }
 
         checkCGIProcesses();
+		checkClientTimeouts(30);
     }
 
     return status;

@@ -5,7 +5,9 @@
 
 /* Constructor */
 
-Client::Client(int fd) : fd(fd), bytesSent(0), closeAfterResponse(false) {}
+Client::Client(int fd) : fd(fd), bytesSent(0), closeAfterResponse(false) {
+	touchActivity();
+}
 
 Client::~Client(void) {}
 
@@ -56,6 +58,8 @@ bool Client::appendReadBuffer(const char *data, size_t length)
     }
 
     readBuffer.append(data, length);
+	if (length > 0)
+		touchActivity();
     return true;
 }
 
@@ -115,4 +119,21 @@ void Client::setCloseAfterResponse(bool close)
 bool Client::shouldCloseAfterResponse() const
 {
     return closeAfterResponse;
+}
+
+void Client::touchActivity()
+{
+    clock_gettime(CLOCK_MONOTONIC, &lastActivity);
+}
+
+bool Client::hasTimedOut(time_t timeoutSeconds) const
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+
+    time_t elapsed = now.tv_sec - lastActivity.tv_sec;
+    if (now.tv_nsec < lastActivity.tv_nsec)
+        --elapsed;
+
+    return elapsed >= timeoutSeconds;
 }

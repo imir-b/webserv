@@ -101,6 +101,8 @@ string Response::getReasonPhrase(void) const
 		case HTTP_GATEWAY_TIMEOUT:
 			return "Gateway Timeout";
 
+		case HTTP_REQUEST_TIMEOUT:
+			return "Request Timeout";
         default:
             return "Unknown";
     }
