@@ -28,6 +28,8 @@ class Client
         /* Request of the client */
         Request request;
 
+		struct timespec lastActivity;
+
     public:
         /* Constructor */
         Client(int fd);
@@ -56,4 +58,8 @@ class Client
         /* Close after response */
         void setCloseAfterResponse(bool close);
         bool shouldCloseAfterResponse() const;
+
+		/* Request timeout handeling*/
+		void touchActivity();
+		bool hasTimedOut(time_t timeoutSeconds) const;
 };

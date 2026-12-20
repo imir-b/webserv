@@ -131,4 +131,6 @@ public:
     int sendErrorBadRequest(Client &client);
 
     void removeClient(size_t index);
+
+	void checkClientTimeouts(time_t timeoutSeconds);
 };
