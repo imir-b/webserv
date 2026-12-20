@@ -85,27 +85,41 @@ bool RequestHandler::isPathTargetValid(const std::string &root, const std::strin
 	{
 		if (S_ISDIR(st.st_mode))
 			return false; // Target is a directory
-		else if (S_ISREG(st.st_mode))
-			return isInsideRoot(root, filePath); // Target is a regular file
+		if (S_ISREG(st.st_mode))
+			return isInsideRoot(root, filePath);
 	}
+
 	size_t lastSlashPos = filePath.find_last_of('/');
-	std::string parentDir;
-	std::string fileName;
-	if (lastSlashPos == std::string::npos)
-		parentDir = ".";
-	else
-		parentDir = filePath.substr(0, lastSlashPos);
-	if (lastSlashPos == std::string::npos)
-		fileName = filePath;
-	else
-		fileName = filePath.substr(lastSlashPos + 1);
+	std::string parentDir = (lastSlashPos == std::string::npos) ? "." : filePath.substr(0, lastSlashPos);
+	std::string fileName = (lastSlashPos == std::string::npos) ? filePath : filePath.substr(lastSlashPos + 1);
 
 	if (parentDir.empty())
 		parentDir = "/";
 	if (fileName.empty() || fileName == "." || fileName == "..")
-		return false; // Invalid file name
+		return false;
 
-	return isInsideRoot(root, parentDir); // Check if the parent directory is inside the root
+	char realRoot[PATH_MAX];
+	if (realpath(root.c_str(), realRoot) == NULL)
+		return false;
+
+	std::string current = parentDir;
+	char resolved[PATH_MAX];
+
+	while (realpath(current.c_str(), resolved) == NULL)
+    {
+        size_t slash = current.find_last_of('/');
+        if (slash == std::string::npos)
+            return false;
+        current = (slash == 0) ? "/" : current.substr(0, slash);
+    }
+
+    std::string rRoot(realRoot);
+    std::string rCurrent(resolved);
+
+    if (rCurrent.compare(0, rRoot.size(), rRoot) != 0)
+        return false;
+
+    return (rCurrent.size() == rRoot.size()) || (rCurrent[rRoot.size()] == '/');
 }
 
 /* find the longest matching location for the given URI */
