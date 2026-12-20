@@ -113,6 +113,7 @@ void Client::resetBytesSent(void)
 
 void Client::setCloseAfterResponse(bool close)
 {
+	cout << "Closing client fd " << fd << " after response: " << (close ? "true" : "false") << std::endl;
     closeAfterResponse = close;
 }
 

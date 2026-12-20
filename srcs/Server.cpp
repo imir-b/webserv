@@ -100,7 +100,7 @@ int Server::handleClient(Client &client)
     if (bytes > 0)
     {
         if (!client.appendReadBuffer(buffer, static_cast<size_t>(bytes)))
-            return CLIENT_ERROR; // A remplacer plus tard par une gestion HTTP 413
+            return CLIENT_ERROR;
         return CLIENT_CONNECTED;
     }
 
@@ -110,8 +110,6 @@ int Server::handleClient(Client &client)
         return CLIENT_DISCONNECTED;
     }
 
-    // Sans errno : on ne peut pas distinguer EAGAIN/EWOULDBLOCK d'une erreur ;
-    // on revient a poll() et on laisse POLLERR/POLLHUP/POLLNVAL gerer la suite.
     return CLIENT_CONNECTED;
 }
 
@@ -658,7 +656,6 @@ void Server::processCGIStdinEvent(size_t index)
         cgiPipeToPid.erase(mapIt);
         removePollFd(fd);
     }
-    // Sur bytes == -1 sans errno : on laisse POLLOUT/POLLHUP/POLLERR retenter ou clore.
 }
 
 void Server::processCGIStdoutEvent(size_t index)
@@ -701,8 +698,6 @@ void Server::processCGIStdoutEvent(size_t index)
             return;
         }
 
-        // Sans errno : on sort de la boucle sur -1 sans fermer prematurement
-        // le pipe (POLLHUP / bytes == 0 / timeout CGI feront le nettoyage).
         return;
     }
 }
