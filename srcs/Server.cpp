@@ -14,9 +14,7 @@
 #include "../headers/Server.hpp"
 #include "../headers/Response.hpp"
 
-namespace {
-
-string toLowerAscii(const string &input)
+static string toLowerAscii(const string &input)
 {
     string out = input;
     for (size_t i = 0; i < out.size(); ++i)
@@ -24,7 +22,7 @@ string toLowerAscii(const string &input)
     return out;
 }
 
-string getHeaderCaseInsensitive(const Request &request, const string &name)
+static string getHeaderCaseInsensitive(const Request &request, const string &name)
 {
     const string &exact = request.getHeader(name);
     if (!exact.empty())
@@ -41,8 +39,6 @@ string getHeaderCaseInsensitive(const Request &request, const string &name)
         return request.getHeader("Connection");
     return string();
 }
-
-} // namespace
 
 /* Constructor */
 Server::Server(void) {}
@@ -499,13 +495,16 @@ int Server::processEvents(void)
             continue;
         }
 
-        if (cgiPipeToPid.find(fd) != cgiPipeToPid.end())
+        map<int, pid_t>::iterator pipeIt = cgiPipeToPid.find(fd);
+        if (pipeIt != cgiPipeToPid.end())
         {
-            pid_t pid = cgiPipeToPid[fd];
-            CGIprocess *cgi = cgiProcesses[pid];
+            pid_t pid = pipeIt->second;
+            map<pid_t, CGIprocess *>::iterator cgiIt = cgiProcesses.find(pid);
 
-            if (cgi != NULL)
+            if (cgiIt != cgiProcesses.end() && cgiIt->second != NULL)
             {
+                CGIprocess *cgi = cgiIt->second;
+
                 if (fd == cgi->getStdinFd())
                 {
                     if (events & (POLLOUT | POLLERR | POLLHUP))
@@ -618,7 +617,7 @@ void Server::processCGIStdinEvent(size_t index)
     pid_t pid = mapIt->second;
     map<pid_t, CGIprocess *>::iterator it = cgiProcesses.find(pid);
 
-    if (it == cgiProcesses.end())
+    if (it == cgiProcesses.end() || it->second == NULL)
     {
         cgiPipeToPid.erase(mapIt);
         removePollFd(fd);
@@ -646,7 +645,7 @@ void Server::processCGIStdinEvent(size_t index)
 
         if (cgi->getInputOffset() >= body.size()) {
             cgi->closeStdin();
-            cgiPipeToPid.erase(fd);
+            cgiPipeToPid.erase(mapIt);
             removePollFd(fd);
         }
         return;
@@ -655,7 +654,7 @@ void Server::processCGIStdinEvent(size_t index)
     if (bytes == 0)
     {
         cgi->closeStdin();
-        cgiPipeToPid.erase(fd);
+        cgiPipeToPid.erase(mapIt);
         removePollFd(fd);
     }
     // Sur bytes == -1 sans errno : on laisse POLLOUT/POLLHUP/POLLERR retenter ou clore.
@@ -675,7 +674,7 @@ void Server::processCGIStdoutEvent(size_t index)
     pid_t pid = mapIt->second;
     map<pid_t, CGIprocess *>::iterator it = cgiProcesses.find(pid);
 
-    if (it == cgiProcesses.end())
+    if (it == cgiProcesses.end() || it->second == NULL)
     {
         cgiPipeToPid.erase(mapIt);
         removePollFd(fd);
@@ -696,7 +695,7 @@ void Server::processCGIStdoutEvent(size_t index)
 
         if (bytes == 0) {
             cgi->closeStdout();
-            cgiPipeToPid.erase(fd);
+            cgiPipeToPid.erase(mapIt);
             removePollFd(fd);
             return;
         }

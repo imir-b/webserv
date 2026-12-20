@@ -57,7 +57,7 @@ bool RequestParser::isValidToken(const string& str)
 
     for (size_t i = 0; i < str.size(); ++i)
     {
-        unsigned char c = str[i];
+        unsigned char c = static_cast<unsigned char>(str[i]);
 
         if (c <= 32 || c >= 127 ||
             separators.find(str[i]) != string::npos)
@@ -75,10 +75,11 @@ bool RequestParser::isValidToken(const string& str)
 int RequestParser::parseRequestLine(const string& line, Request& request)
 {
     size_t firstSpace = line.find(' ');
-    size_t secondSpace = line.find(' ', firstSpace + 1);
+    if (firstSpace == string::npos)
+        return INVALID_REQUEST;
 
-    if (firstSpace == string::npos ||
-        secondSpace == string::npos ||
+    size_t secondSpace = line.find(' ', firstSpace + 1);
+    if (secondSpace == string::npos ||
         line.find(' ', secondSpace + 1) != string::npos)
         return INVALID_REQUEST;
 
@@ -105,7 +106,7 @@ int RequestParser::parseRequestLine(const string& line, Request& request)
 
     for (size_t i = 0; i < uri.size(); ++i)
     {
-        unsigned char c = uri[i];
+        unsigned char c = static_cast<unsigned char>(uri[i]);
 
         if (c <= 32 || c == 127)
             return INVALID_REQUEST;
@@ -131,7 +132,7 @@ int RequestParser::validateHeaders(Request& request)
         if (!request.hasHeader("host"))
             return INVALID_REQUEST;
 
-        if (request.getHeader("host").empty())
+        if (trim(request.getHeader("host")).empty())
             return INVALID_REQUEST;
     }
 
@@ -154,17 +155,18 @@ int RequestParser::validateHeaders(Request& request)
 /* Parse and validate the Content-Length header */
 int RequestParser::parseContentLength(const string& value, size_t& length)
 {
-    if (value.empty())
+    string trimmed = trim(value);
+    if (trimmed.empty())
         return INVALID_REQUEST;
 
     length = 0;
 
-    for (size_t i = 0; i < value.size(); ++i)
+    for (size_t i = 0; i < trimmed.size(); ++i)
     {
-        if (!isdigit(static_cast<unsigned char>(value[i])))
+        if (!isdigit(static_cast<unsigned char>(trimmed[i])))
             return INVALID_REQUEST;
 
-        size_t digit = value[i] - '0'; // extraction chirurgicale de content-length
+        size_t digit = static_cast<size_t>(trimmed[i] - '0');
 
         if (length > (numeric_limits<size_t>::max() - digit) / 10)
             return INVALID_REQUEST;
@@ -209,7 +211,7 @@ int RequestParser::parseHeaders(const string& buffer, size_t start, size_t end, 
         /* Validate the header value characters */
         for (size_t i = 0; i < value.size(); ++i)
         {
-            unsigned char c = value[i];
+            unsigned char c = static_cast<unsigned char>(value[i]);
 
             if ((c < 32 && c != '\t') || c == 127)
                 return INVALID_REQUEST;
@@ -235,7 +237,7 @@ int RequestParser::parseHeaders(const string& buffer, size_t start, size_t end, 
                 if (previous.empty())
                     request.addHeader(name, value);
                 else
-                    request.addHeader(name, previous + "," + value);
+                    request.addHeader(name, previous + ", " + value);
             }
             else
             {
@@ -276,9 +278,11 @@ int RequestParser::parseChunkedBody(const string& buffer, size_t bodyStart,
         if (extension != string::npos)
             sizeLine.erase(extension);
 
-        size_t chunkSize = 0;
+        sizeLine = trim(sizeLine);
         if (sizeLine.empty())
             return INVALID_REQUEST;
+
+        size_t chunkSize = 0;
 
         for (size_t i = 0; i < sizeLine.size(); ++i)
         {
@@ -286,11 +290,11 @@ int RequestParser::parseChunkedBody(const string& buffer, size_t bodyStart,
             unsigned int digit;
 
             if (c >= '0' && c <= '9')
-                digit = c - '0';
+                digit = static_cast<unsigned int>(c - '0');
             else if (c >= 'A' && c <= 'F')
-                digit = c - 'A' + 10;
+                digit = static_cast<unsigned int>(c - 'A' + 10);
             else if (c >= 'a' && c <= 'f')
-                digit = c - 'a' + 10;
+                digit = static_cast<unsigned int>(c - 'a' + 10);
             else
                 return INVALID_REQUEST;
 
@@ -361,7 +365,7 @@ int RequestParser::parse(const string& buffer, Request& request, size_t& consume
     /* Find the end of the headers */
     size_t headerEnd = buffer.find("\r\n\r\n");
 
-    if (headerEnd == string::npos)  
+    if (headerEnd == string::npos)
     {
         if (buffer.size() > MAX_HEADER_SIZE)
             return INVALID_REQUEST;

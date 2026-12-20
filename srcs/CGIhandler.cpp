@@ -8,8 +8,20 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <fcntl.h>
-// #include <errno.h>
 #include <cctype>
+
+string getHeaderCaseInsensitive(const Request &request, const string &name)
+{
+    const string &exact = request.getHeader(name);
+    if (!exact.empty())
+        return exact;
+
+    string lower = name;
+    for (size_t i = 0; i < lower.size(); ++i)
+        lower[i] = static_cast<char>(tolower(static_cast<unsigned char>(lower[i])));
+
+    return request.getHeader(lower);
+}
 
 CGIhandler::CGIhandler() {}
 
@@ -27,18 +39,16 @@ void CGIhandler::buildEnv(const Request &request, const Config &config) {
     env.push_back("REQUEST_METHOD=" + request.getMethod());
     env.push_back("QUERY_STRING=" + queryString);
 
-    string contentLength =
-        request.getHeader("Content-Length");
-    if (contentLength.empty())
-        contentLength = request.getHeader("content-length");
-
+    string contentLength = getHeaderCaseInsensitive(request, "Content-Length");
     if (contentLength.empty()) {
         ss << request.getBody().size();
         contentLength = ss.str();
     }
 
+    string contentType = getHeaderCaseInsensitive(request, "Content-Type");
+
     env.push_back("CONTENT_LENGTH=" + contentLength);
-    env.push_back("CONTENT_TYPE=" + request.getHeader("content-type"));
+    env.push_back("CONTENT_TYPE=" + contentType);
     env.push_back("SCRIPT_NAME=" + scriptName);
     env.push_back("SCRIPT_FILENAME=" + config.getRoot() + scriptName);
     env.push_back("PATH_INFO=" + scriptName);
@@ -50,7 +60,7 @@ void CGIhandler::buildEnv(const Request &request, const Config &config) {
     }
     env.push_back("REMOTE_ADDR=127.0.0.1");
     env.push_back("SERVER_PROTOCOL=" + request.getHttpVersion());
-	env.push_back("GATEWAY_INTERFACE=CGI/1.1");
+    env.push_back("GATEWAY_INTERFACE=CGI/1.1");
     env.push_back("SERVER_SOFTWARE=webserv/1.0");
 }
 
@@ -60,8 +70,7 @@ CGIprocess *CGIhandler::startCGI(const Request &request, const Config &config, i
     const string &uri = request.getUri();
     size_t queryPos = uri.find('?');
     string scriptName = (queryPos != string::npos) ? uri.substr(0, queryPos) : uri;
-    string scriptPath =
-        config.getRoot() + scriptName;
+    string scriptPath = config.getRoot() + scriptName;
     struct stat st;
 
     if (stat(scriptPath.c_str(), &st) == -1)
@@ -87,6 +96,7 @@ CGIprocess *CGIhandler::startCGI(const Request &request, const Config &config, i
     }
 
     vector<char *> envp;
+    envp.reserve(env.size() + 1);
 
     for (size_t i = 0; i < env.size(); ++i)
         envp.push_back(const_cast<char *>(env[i].c_str()));
@@ -95,10 +105,10 @@ CGIprocess *CGIhandler::startCGI(const Request &request, const Config &config, i
 
     pid_t pid = fork();
 
-	fcntl(inPipe[0], F_SETFD, FD_CLOEXEC);
-	fcntl(inPipe[1], F_SETFD, FD_CLOEXEC);
-	fcntl(outPipe[0], F_SETFD, FD_CLOEXEC);
-	fcntl(outPipe[1], F_SETFD, FD_CLOEXEC);
+    fcntl(inPipe[0], F_SETFD, FD_CLOEXEC);
+    fcntl(inPipe[1], F_SETFD, FD_CLOEXEC);
+    fcntl(outPipe[0], F_SETFD, FD_CLOEXEC);
+    fcntl(outPipe[1], F_SETFD, FD_CLOEXEC);
 
     if (pid == -1) {
         close(inPipe[0]);
@@ -123,17 +133,15 @@ CGIprocess *CGIhandler::startCGI(const Request &request, const Config &config, i
         close(outPipe[1]);
 
         char *argv[2];
-
         argv[0] = const_cast<char *>(scriptPath.c_str());
         argv[1] = NULL;
 
-        execve(scriptPath.c_str(), argv, &envp[0]);
+        execve(scriptPath.c_str(), argv, envp.data());
 
         _exit(127);
     }
 
     // Parent
-
     close(inPipe[0]);
     close(outPipe[1]);
 
@@ -187,14 +195,10 @@ Response CGIhandler::parseCGIoutput(const string &cgiOutput) {
     }
 
     string headers = cgiOutput.substr(0, headerEnd);
-
-    string body =
-        cgiOutput.substr(headerEnd + separatorLength);
+    string body = cgiOutput.substr(headerEnd + separatorLength);
 
     istringstream stream(headers);
-
     string line;
-
     int statusCode = HTTP_OK;
 
     while (getline(stream, line)) {
@@ -202,7 +206,6 @@ Response CGIhandler::parseCGIoutput(const string &cgiOutput) {
             line.erase(line.size() - 1);
 
         size_t colon = line.find(':');
-
         if (colon == string::npos)
             continue;
 
@@ -213,7 +216,6 @@ Response CGIhandler::parseCGIoutput(const string &cgiOutput) {
             lowerKey[i] = static_cast<char>(tolower(static_cast<unsigned char>(lowerKey[i])));
 
         size_t first = value.find_first_not_of(" \t");
-
         if (first != string::npos)
             value.erase(0, first);
         else
@@ -231,7 +233,6 @@ Response CGIhandler::parseCGIoutput(const string &cgiOutput) {
     }
 
     ostringstream length;
-
     length << body.size();
 
     response.setStatusCode(statusCode);

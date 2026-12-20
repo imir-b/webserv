@@ -74,7 +74,7 @@ int ConfigParser::readConfigFile(const string &filename, string &content) {
     ssize_t bytesRead;
 
     while ((bytesRead = read(fd, buffer, sizeof(buffer))) > 0)
-        content.append(buffer, bytesRead);
+        content.append(buffer, static_cast<size_t>(bytesRead));
 
     close(fd);
 
@@ -202,32 +202,37 @@ static int parse_directive(Config &config, const vector<string> &tokens, size_t 
     else if (directive == "index")
         config.setIndex(value);
     else if (directive == "client_max_body_size") {
-        /* Convert client max body size to size_t type */
         string number = value;
-        size_t multiplier = 1;
+        unsigned long long multiplier = 1;
 
         char suffix = number[number.size() - 1];
 
         if (suffix == 'K' || suffix == 'k') {
-            multiplier = 1024;
+            multiplier = 1024ULL;
             number.erase(number.size() - 1);
         }
         else if (suffix == 'M' || suffix == 'm') {
-            multiplier = 1024 * 1024;
+            multiplier = 1024ULL * 1024ULL;
             number.erase(number.size() - 1);
         }
         else if (suffix == 'G' || suffix == 'g') {
-            multiplier = 1024ULL * 1024 * 1024;
+            multiplier = 1024ULL * 1024ULL * 1024ULL;
             number.erase(number.size() - 1);
         }
 
         if (number.empty())
             return -1;
 
+        for (size_t i = 0; i < number.size(); ++i) {
+            if (!isdigit(static_cast<unsigned char>(number[i])))
+                return -1;
+        }
+
         char *end;
         unsigned long long size = strtoull(number.c_str(), &end, 10);
 
-        if (*end != '\0' || size == 0 || size > numeric_limits<size_t>::max() / multiplier)
+        if (*end != '\0' || size == 0 ||
+            size > static_cast<unsigned long long>(numeric_limits<size_t>::max()) / multiplier)
             return -1;
 
         size *= multiplier;

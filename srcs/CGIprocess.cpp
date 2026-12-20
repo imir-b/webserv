@@ -4,7 +4,17 @@
 #include <unistd.h>
 #include <time.h>
 
-CGIprocess::CGIprocess(pid_t processPid, int client, int inputFd, int outputFd, int timeout) : pid(processPid), clientFd(client), stdinFd(inputFd), stdoutFd(outputFd), inputOffset(0), timeoutSeconds(timeout), childExited(false), stdoutClosed(false), timedOut(false), exitStatus(0)
+CGIprocess::CGIprocess(pid_t processPid, int client, int inputFd, int outputFd, int timeout)
+    : pid(processPid),
+      clientFd(client),
+      stdinFd(inputFd),
+      stdoutFd(outputFd),
+      inputOffset(0),
+      timeoutSeconds(timeout),
+      childExited(false),
+      stdoutClosed(false),
+      timedOut(false),
+      exitStatus(0)
 {
     clock_gettime(CLOCK_MONOTONIC, &startTime);
 }
@@ -73,11 +83,15 @@ int CGIprocess::getExitStatus() const
 void CGIprocess::setInputBuffer(const std::string &buffer)
 {
     inputBuffer = buffer;
+    inputOffset = 0;
 }
 
 void CGIprocess::advanceInputOffset(size_t bytes)
 {
-    inputOffset += bytes;
+    if (bytes >= inputBuffer.size() - inputOffset)
+        inputOffset = inputBuffer.size();
+    else
+        inputOffset += bytes;
 }
 
 void CGIprocess::appendOutput(const char *data, size_t size)

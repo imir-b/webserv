@@ -45,17 +45,17 @@ const Request& Client::getRequest() const
 
 bool Client::appendReadBuffer(const char *data, size_t length)
 {
-	cout << "BUFFER is ->>> " << data << "<<<- END"<< std::endl;
+    // cout << "BUFFER is ->>> ";
+    // cout.write(data, static_cast<std::streamsize>(length));
+    // cout << "<<<- END" << std::endl;
+
     if (readBuffer.size() > MAX_READ_BUFFER_SIZE ||
         length > MAX_READ_BUFFER_SIZE - readBuffer.size())
-	{
-		// cout << "length : " << length << " readBuffer.size() : " <<
-		// 		readBuffer.size() << "MAX_READ_BUFFER_SIZE" << MAX_READ_BUFFER_SIZE<< endl;
+    {
         return false;
-	}
+    }
 
     readBuffer.append(data, length);
-	// cout <<  "\n\nREAD BUFFER IS " << readBuffer << " \n\n";
     return true;
 }
 

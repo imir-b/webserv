@@ -1,10 +1,25 @@
 
 /* C++ includes */
+#include <cctype>
 #include <iostream>
 #include <ostream>
 
 /* HPP headers */
 #include "../headers/Request.hpp"
+
+static string toLowerAscii(const string &str)
+{
+    string result = str;
+
+    for (size_t i = 0; i < result.size(); ++i)
+    {
+        result[i] = static_cast<char>(
+            tolower(static_cast<unsigned char>(result[i]))
+        );
+    }
+
+    return result;
+}
 
 /* Constructor */
 
@@ -66,14 +81,16 @@ const string& Request::getBody() const
 const string& Request::getHeader(const string& name) const
 {
     map<string, string>::const_iterator it = headers.find(name);
+    if (it != headers.end())
+        return it->second;
 
-    if (it == headers.end())
-    {
-        static const string empty;
-        return empty;
-    }
+    string lowerName = toLowerAscii(name);
+    it = headers.find(lowerName);
+    if (it != headers.end())
+        return it->second;
 
-    return it->second;
+    static const string empty;
+    return empty;
 }
 
 int Request::getStatus() const
@@ -108,12 +125,15 @@ void Request::setStatus(int value)
 
 void Request::addHeader(const string& key, const string& value)
 {
-    headers[key] = value;
+    headers[toLowerAscii(key)] = value;
 }
 
 bool Request::hasHeader(const string& name) const
 {
-    return headers.find(name) != headers.end();
+    if (headers.find(name) != headers.end())
+        return true;
+
+    return headers.find(toLowerAscii(name)) != headers.end();
 }
 
 void Request::reset()

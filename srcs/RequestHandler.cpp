@@ -148,8 +148,7 @@ static bool methodAllowed(const LocationConfig *loc, const std::string &method)
 
 bool RequestHandler::isCGI(const Request &request, const Config &config) const
 {
-    const LocationConfig *loc =
-        findLocation(config, request.getUri());
+	const LocationConfig *loc = findLocation(config, request.getUri());
 
     if (!methodAllowed(loc, request.getMethod()))
         return false;
@@ -197,7 +196,7 @@ static bool percentDecode(const std::string &input, std::string &output)
             char *end = NULL;
             long value = strtol(hex, &end, 16);
 
-            if (end == NULL || *end != '\0')
+			if (end == NULL || *end != '\0' || value < 0 || value > 255)
                 return false;
 
             c = static_cast<unsigned char>(value);
@@ -205,8 +204,6 @@ static bool percentDecode(const std::string &input, std::string &output)
         }
 
         if (c == 0 || c == '\\')
-            return false;
-        if (c == '%' )
             return false;
 
         output.push_back(static_cast<char>(c));
@@ -250,8 +247,6 @@ Response RequestHandler::process(const Request &request, const Config &config)
 
 	if (!methodAllowed(loc, request.getMethod()))
 		return handleMethodNotAllowed(response, loc);
-	// std::cout << request.getUri() << std::endl;
-	
 
 	string rawUri = request.getUri();
 	size_t queryPos = rawUri.find('?');
@@ -269,18 +264,17 @@ Response RequestHandler::process(const Request &request, const Config &config)
 
     uri = decodedUri;
 
+    if (isCGI(request, config))
+    {
+        response.setStatusCode(HTTP_INTERNAL_SERVER_ERROR);
+        response.setHeader("Content-Type", "text/plain");
+        response.setBody("CGI must be handled asynchronously\n");
+        return response;
+    }
 
-	// is cgi ?
-	if (isCGI(request, config))
-	{
-		response.setStatusCode(HTTP_INTERNAL_SERVER_ERROR);
-		response.setHeader("Content-Type", "text/plain");
-		response.setBody("CGI must be handled asynchronously\n");
-		return response;
-	}
-	string filePath =  config.getRoot() + uri;
+    string filePath = config.getRoot() + uri;
 
-	setMimeType(response, request.getUri());
+    setMimeType(response, request.getUri());
 
     if (request.getMethod() == "GET" || request.getMethod() == "HEAD")
     {
@@ -322,23 +316,10 @@ Response RequestHandler::handleMethodNotAllowed(Response response, const Locatio
         allow = "GET, POST, DELETE";
 
     response.setHeader("Allow", allow);
-
     response.setBody("405 Method Not Allowed\n");
 
     return response;
 }
-
-// Code	Situation
-// 200 OK	Fichier trouvé et envoyé
-// 301 Moved Permanently	Redirection permanente
-// 302 Found	Redirection temporaire
-// 304 Not Modified	Ressource non modifiée
-// 400 Bad Request	Requête invalide
-// 403 Forbidden	Ressource interdite
-// 404 Not Found	Fichier inexistant
-// 405 Method Not Allowed	GET non autorisé sur la location
-// 414 URI Too Long	URI trop longue
-// 500 Internal Server Error	Erreur interne
 
 /* Handle GET request */
 Response RequestHandler::handleGet(Response response, std::string filePath,
@@ -370,7 +351,6 @@ Response RequestHandler::handleGet(Response response, std::string filePath,
                 response.setHeader("Content-Type", "text/plain");
                 response.setHeader("Connection", "close");
                 response.setBody("403 Forbidden\n");
-				cout << "here 403\n";
                 return response;
             }
 
@@ -382,7 +362,6 @@ Response RequestHandler::handleGet(Response response, std::string filePath,
                 response.setHeader("Content-Type", "text/plain");
                 response.setHeader("Connection", "close");
                 response.setBody("404 Not Found\n");
-				cout << "here\n";
                 return response;
             }
 
@@ -428,7 +407,6 @@ Response RequestHandler::handleGet(Response response, std::string filePath,
 		response.setHeader("Content-Type", "text/plain");
 		response.setHeader("Connection", "close");
 		response.setBody("404 Not Found\n");
-		cout << "in fact here\n";
 		return response;
 	}
 
@@ -440,7 +418,7 @@ Response RequestHandler::handleGet(Response response, std::string filePath,
 		return response;
 	}
 
-	std::ifstream file(filePath.c_str());
+	std::ifstream file(filePath.c_str(), std::ios::binary);
 	if (file.is_open()) {
 		std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 		response.setBody(content);
@@ -452,15 +430,14 @@ Response RequestHandler::handleGet(Response response, std::string filePath,
 		response.setHeader("Content-Type", "text/plain");
 		response.setBody("500 Internal Server Error\n");
 	}
-    response.setHeader("Connection", "close");
-	// std::cout << "RESPONSE:\n" << response.serialize() << std::endl; // <<<--- debug
+	response.setHeader("Connection", "close");
 	return response;
 }
 
 /* Handle POST request */
 Response RequestHandler::handlePost(Response response, const Request &request, std::string filePath, const Config &config)
 {
-    if (request.getBody().size() > config.getClientMaxBodySize())
+	if (request.getBody().size() > config.getClientMaxBodySize())
 	{
         response.setStatusCode(HTTP_PAYLOAD_TOO_LARGE);
 		response.setHeader("Content-Type", "text/plain");
@@ -496,9 +473,6 @@ Response RequestHandler::handlePost(Response response, const Request &request, s
 	response.setHeader("Connection", "close");
 	response.setBody("201 Created\n");
 
-	std::cout << "File created: " << filePath << "\n" + request.getBody() << std::endl; // Debug
-	std::cout << "RESPONSE:\n" << response.serialize() << std::endl; // <<<--- debug
-
 	return response;
 }
 
@@ -531,7 +505,7 @@ Response RequestHandler::handleDelete(Response response, std::string filePath, c
 		response.setHeader("Connection", "close");
 		response.setBody("403 Forbidden\n");
 		return response;
-    }
+	}
 
     if (std::remove(filePath.c_str()) != 0)
 	{
@@ -547,6 +521,5 @@ Response RequestHandler::handleDelete(Response response, std::string filePath, c
 	response.setHeader("Connection", "close");
 	response.setBody("File deleted successfully\n");
 
-	std::cout << "RESPONSE:\n" << response.serialize() << std::endl; // <<<--- debug
     return response;
 }

@@ -1,9 +1,24 @@
-
 /* C++ includes */
+#include <cctype>
 #include <sstream>
 
 /* HPP headers */
 #include "../headers/Response.hpp"
+
+static bool equalsIgnoreCaseAscii(const string &a, const string &b)
+{
+    if (a.size() != b.size())
+        return false;
+
+    for (size_t i = 0; i < a.size(); ++i)
+    {
+        if (tolower(static_cast<unsigned char>(a[i])) !=
+            tolower(static_cast<unsigned char>(b[i])))
+            return false;
+    }
+
+    return true;
+}
 
 /* Constructor */
 Response::Response() : statusCode(HTTP_OK), suppressBody(false) {}
@@ -19,6 +34,15 @@ void Response::setStatusCode(int code)
 /* Set or update a response header */
 void Response::setHeader(const string &name, const string &value)
 {
+    for (map<string, string>::iterator it = headers.begin(); it != headers.end(); ++it)
+    {
+        if (equalsIgnoreCaseAscii(it->first, name))
+        {
+            headers.erase(it);
+            break;
+        }
+    }
+
     headers[name] = value;
 }
 
@@ -86,18 +110,23 @@ string Response::getReasonPhrase(void) const
 string Response::serialize(void) const
 {
     ostringstream response;
+    bool hasContentLength = false;
 
     /* Status line */
     response << "HTTP/1.1 " << statusCode << " " << getReasonPhrase() << "\r\n";
 
     /* Response headers */
+    for (map<string, string>::const_iterator it = headers.begin(); it != headers.end(); ++it)
+    {
+        if (equalsIgnoreCaseAscii(it->first, "content-length"))
+            hasContentLength = true;
 
-    for (map<string, string>::const_iterator it = headers.begin(); it != headers.end(); ++it) {
         response << it->first << ": " << it->second << "\r\n";
     }
 
-    /* Automatically calculate Content-Length */
-    response << "Content-Length: " << body.size() << "\r\n";
+    /* Add Content-Length only once if not already present */
+    if (!hasContentLength)
+        response << "Content-Length: " << body.size() << "\r\n";
 
     /* End of headers */
     response << "\r\n";
