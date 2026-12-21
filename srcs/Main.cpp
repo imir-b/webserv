@@ -30,7 +30,7 @@ int main(int ac, char **av) {
     if (server.setupSockets() < 0)
         return 1;
 
-    cout << "All servers are listening..." << endl;
+    // cout << "All servers are listening..." << endl;
 
     return server.run();
 }

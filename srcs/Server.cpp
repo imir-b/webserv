@@ -130,7 +130,7 @@ int Server::handleClient(Client &client)
 
     if (bytes == 0)
     {
-        cout << "Client disconnected (fd " << fd << ")" << endl;
+        // cout << "Client disconnected (fd " << fd << ")" << endl;
         return CLIENT_DISCONNECTED;
     }
 
@@ -192,7 +192,7 @@ int Server::acceptClient(int listeningFd) {
     clients.insert(make_pair(clientSocket, Client(clientSocket)));
     add_pollfd(fds, clientSocket);
 
-    cout << "Accepted a new connection (fd " << clientSocket << ")." << endl;
+    // cout << "Accepted a new connection (fd " << clientSocket << ")." << endl;
 
     return 0;
 }
@@ -622,7 +622,7 @@ int Server::startCGI(Client &client, const Config &config)
     if (clientIndex != -1)
         fds[clientIndex].events &= ~POLLIN;
 
-    cout << "Started CGI process PID: " << pid << endl;
+    // cout << "Started CGI process PID: " << pid << endl;
     return 0;
 }
 
@@ -797,7 +797,7 @@ void Server::finishCGI(pid_t pid)
     delete cgi;
     cgiProcesses.erase(it);
 
-    cout << "CGI finished PID: " << pid << endl;
+    // cout << "CGI finished PID: " << pid << endl;
 }
 
 void Server::checkCGIProcesses()
@@ -810,7 +810,7 @@ void Server::checkCGIProcesses()
 
         if (!cgi->isChildExited() && !cgi->isTimedOut() && cgi->hasTimedOut())
         {
-            cout << "CGI timeout PID: " << pid << endl;
+            // cout << "CGI timeout PID: " << pid << endl;
             cgi->setTimedOut(true);
             kill(pid, SIGKILL);
         }

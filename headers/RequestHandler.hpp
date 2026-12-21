@@ -19,7 +19,7 @@ class RequestHandler {
 
     private:
         Response handleGet(Response response, std::string filePath, const Config &config,
-                           const std::string &uri);
+                           const std::string &uri, const Request &request);
         Response handlePost(Response response, const Request &request, std::string filePath, const Config &config);
         Response handleDelete(Response response, std::string filePath, const Config &config);
         Response handleMethodNotAllowed(Response response, const LocationConfig *location);

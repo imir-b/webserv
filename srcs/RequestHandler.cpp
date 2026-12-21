@@ -265,6 +265,7 @@ static bool hasTraversal(const std::string &path)
 /* Process the client's request and prepare the HTTP response */
 Response RequestHandler::process(const Request &request, const Config &config)
 {
+	// std::cout << "\nREQUEST IS ->>>\n" << request << "<<<- END\n" << std::endl;
 	Response response;
 
 	const LocationConfig *loc = findLocation(config, request.getUri());
@@ -302,7 +303,7 @@ Response RequestHandler::process(const Request &request, const Config &config)
 
     if (request.getMethod() == "GET" || request.getMethod() == "HEAD")
     {
-        response = handleGet(response, filePath, config, uri);
+        response = handleGet(response, filePath, config, uri, request);
         if (request.getMethod() == "HEAD")
             response.setSuppressBody(true);
         return response;
@@ -347,7 +348,8 @@ Response RequestHandler::handleMethodNotAllowed(Response response, const Locatio
 
 /* Handle GET request */
 Response RequestHandler::handleGet(Response response, std::string filePath,
-                                   const Config &config, const std::string &uri)
+									const Config &config, const std::string &uri,
+									const Request &request)
 {
 	struct stat st;
 	if (!filePath.empty() && (filePath[filePath.length() - 1] == '/' ||
@@ -445,9 +447,45 @@ Response RequestHandler::handleGet(Response response, std::string filePath,
 	std::ifstream file(filePath.c_str(), std::ios::binary);
 	if (file.is_open()) {
 		std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+		file.close();
+
+		// Simple cookies handling
+		if (uri == "/cookie_test/index.html" || uri == "/cookie_test/")
+		{
+			std::string cookieValue = request.getHeader("cookie");
+			size_t index = 0;
+			if (cookieValue.empty())
+			{
+				response.setHeader("Set-Cookie", "poke=0");
+				index = 0;
+			}
+			if (cookieValue == "poke=0")
+			{
+				response.setHeader("Set-Cookie", "poke=0");
+				index = 0;
+			}
+			else if (cookieValue == "poke=1")
+			{
+				response.setHeader("Set-Cookie", "poke=1");
+				index = 1;
+			}
+			else if (cookieValue == "poke=2")
+			{
+				response.setHeader("Set-Cookie", "poke=2");
+				index = 2;
+			}
+			const char *img[3] = {"/poke0.png",
+									"/poke1.png",
+									"/poke2.png"};
+			size_t pos = content.find("/poke0.png");
+			if (pos != std::string::npos)
+				content.replace(pos, std::string("/poke1.png").length(), img[index]);
+			response.setHeader("Content-Type", "text/html");
+		}
+
+
 		response.setBody(content);
 		response.setStatusCode(HTTP_OK);
-		file.close();
 	}
 	else {
 		response.setStatusCode(HTTP_INTERNAL_SERVER_ERROR);
@@ -461,6 +499,23 @@ Response RequestHandler::handleGet(Response response, std::string filePath,
 /* Handle POST request */
 Response RequestHandler::handlePost(Response response, const Request &request, std::string filePath, const Config &config)
 {
+	if (request.getUri() == "/cookie_test/next-poke")
+	{
+		std::string cookieValue = request.getHeader("Cookie");
+		int next;
+		if (cookieValue == "poke=0")
+			next = 1;
+		else if (cookieValue == "poke=1")
+			next = 2;
+		else
+			next = 0;
+
+		response.setStatusCode(303);
+		response.setHeader("Set-Cookie", "poke=" + std::string(1, static_cast<char>('0' + next)));
+		response.setHeader("Location", "/cookie_test/index.html");
+		response.setHeader("Connection", "close");
+		return response;
+	}
 	if (request.getBody().size() > config.getClientMaxBodySize())
 	{
         response.setStatusCode(HTTP_PAYLOAD_TOO_LARGE);

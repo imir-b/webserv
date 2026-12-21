@@ -92,6 +92,8 @@ bool Client::appendWriteBuffer(const string& data)
         return false;
 
     writeBuffer.append(data);
+	// std::cout << "\nRESPONSE BUFFER IS ->>>\n" << writeBuffer << "\n<<<- END" << std::endl;
+
     return true;
 }
 
@@ -135,7 +137,7 @@ void Client::resetBytesSent(void)
 
 void Client::setCloseAfterResponse(bool close)
 {
-	cout << "Closing client fd " << fd << " after response: " << (close ? "true" : "false") << std::endl;
+	// cout << "Closing client fd " << fd << " after response: " << (close ? "true" : "false") << std::endl;
     closeAfterResponse = close;
 }
 
