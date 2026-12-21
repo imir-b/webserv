@@ -14,7 +14,7 @@
 #include "../headers/Server.hpp"
 #include "../headers/Response.hpp"
 
-static string toLowerAscii(const string &input)
+static const string toLowerAscii(const string &input)
 {
     string out = input;
     for (size_t i = 0; i < out.size(); ++i)
@@ -22,7 +22,7 @@ static string toLowerAscii(const string &input)
     return out;
 }
 
-static string getHeaderCaseInsensitive(const Request &request, const string &name)
+static const string getHeaderCaseInsensitive(const Request &request, const string &name)
 {
     const string &exact = request.getHeader(name);
     if (!exact.empty())
@@ -57,6 +57,30 @@ Server::~Server(void)
 
     for (size_t i = 0; i < fds.size(); ++i)
         close(fds[i].fd);
+}
+
+Server::Server(const Server &other)
+{
+	*this = other;
+}
+
+Server &Server::operator=(const Server &other)
+{
+	if (this != &other)
+	{
+		serverSockets = other.serverSockets;
+		clientListeners = other.clientListeners;
+		fds = other.fds;
+		clients = other.clients;
+		cgiProcesses = other.cgiProcesses;
+		cgiPipeToPid = other.cgiPipeToPid;
+		cgiClientToPid = other.cgiClientToPid;
+		configs = other.configs;
+		requestParser = other.requestParser;
+		requestHandler = other.requestHandler;
+		cgiHandler = other.cgiHandler;
+	}
+	return *this;
 }
 
 /**

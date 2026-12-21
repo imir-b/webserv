@@ -10,6 +10,9 @@ class RequestHandler {
         RequestHandler();
         ~RequestHandler();
 
+		RequestHandler(const RequestHandler &other);
+		RequestHandler &operator=(const RequestHandler &other);
+
         Response process(const Request &request, const Config &config);
 
         bool isCGI(const Request &request, const Config &config) const;

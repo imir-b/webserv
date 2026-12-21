@@ -25,6 +25,43 @@ CGIprocess::~CGIprocess()
     closeStdout();
 }
 
+CGIprocess::CGIprocess(const CGIprocess &other)
+	: pid(other.pid),
+	  clientFd(other.clientFd),
+	  stdinFd(other.stdinFd),
+	  stdoutFd(other.stdoutFd),
+	  inputBuffer(other.inputBuffer),
+	  inputOffset(other.inputOffset),
+	  outputBuffer(other.outputBuffer),
+	  startTime(other.startTime),
+	  timeoutSeconds(other.timeoutSeconds),
+	  childExited(other.childExited),
+	  stdoutClosed(other.stdoutClosed),
+	  timedOut(other.timedOut),
+	  exitStatus(other.exitStatus)
+{
+}
+
+CGIprocess &CGIprocess::operator=(const CGIprocess &other)
+{
+	if (this != &other) {
+		pid = other.pid;
+		clientFd = other.clientFd;
+		stdinFd = other.stdinFd;
+		stdoutFd = other.stdoutFd;
+		inputBuffer = other.inputBuffer;
+		inputOffset = other.inputOffset;
+		outputBuffer = other.outputBuffer;
+		startTime = other.startTime;
+		timeoutSeconds = other.timeoutSeconds;
+		childExited = other.childExited;
+		stdoutClosed = other.stdoutClosed;
+		timedOut = other.timedOut;
+		exitStatus = other.exitStatus;
+	}
+	return *this;
+}
+
 pid_t CGIprocess::getPid() const
 {
     return pid;

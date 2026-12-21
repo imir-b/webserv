@@ -18,11 +18,20 @@ RequestParser::RequestParser() {}
 
 RequestParser::~RequestParser() {}
 
+RequestParser::RequestParser(const RequestParser &other) {
+	(void)other;
+}
+
+RequestParser &RequestParser::operator=(const RequestParser &other) {
+	(void)other;
+	return *this;
+}
+
 /**
  * Parsing utility functions
  */
 
-string RequestParser::trim(const string& str)
+const string RequestParser::trim(const string& str)
 {
     size_t start = str.find_first_not_of(" \t");
 
@@ -34,7 +43,7 @@ string RequestParser::trim(const string& str)
     return str.substr(start, end - start + 1);
 }
 
-string RequestParser::toLower(const string& str)
+const string RequestParser::toLower(const string& str)
 {
     string result = str;
 

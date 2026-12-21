@@ -11,6 +11,28 @@ Client::Client(int fd) : fd(fd), bytesSent(0), closeAfterResponse(false) {
 
 Client::~Client(void) {}
 
+Client::Client(const Client &other)
+	: fd(other.fd),
+	  readBuffer(other.readBuffer),
+	  writeBuffer(other.writeBuffer),
+	  bytesSent(other.bytesSent),
+	  closeAfterResponse(other.closeAfterResponse),
+	  request(other.request),
+	  lastActivity(other.lastActivity) {}
+
+Client &Client::operator=(const Client &other) {
+	if (this != &other) {
+		fd = other.fd;
+		readBuffer = other.readBuffer;
+		writeBuffer = other.writeBuffer;
+		bytesSent = other.bytesSent;
+		closeAfterResponse = other.closeAfterResponse;
+		request = other.request;
+		lastActivity = other.lastActivity;
+	}
+	return *this;
+}
+
 /* Getters */
 
 int Client::getFd(void) const

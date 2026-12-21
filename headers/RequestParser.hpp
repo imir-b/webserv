@@ -24,6 +24,8 @@ class RequestParser
         /* Constructor */
         RequestParser();
         ~RequestParser();
+		RequestParser(const RequestParser &other);
+		RequestParser &operator=(const RequestParser &other);
         /* Main function for parsing */
         int parse(const string& buffer, Request& request, size_t& consumed, size_t maxBodySize);
 
@@ -37,7 +39,7 @@ class RequestParser
                              size_t& consumed, size_t maxBodySize);
 
         /* Utils */
-        static string trim(const string& str);
-        static string toLower(const string& str);
+        static const string trim(const string& str);
+        static const string toLower(const string& str);
         static bool isValidToken(const string& str);
 };

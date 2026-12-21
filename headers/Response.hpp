@@ -38,6 +38,9 @@ class Response
         Response();
         ~Response();
 
+		Response(const Response &other);
+		Response &operator=(const Response &other);
+
         /* Setters */
         void setStatusCode(int code);
         void setHeader(const string& name, const string& value);

@@ -22,6 +22,9 @@ class Request {
         Request();
         ~Request();
 
+		Request(const Request &other);
+		Request &operator=(const Request &other);
+
         /* Getters */
         const string& getMethod() const;
         const string& getUri() const;

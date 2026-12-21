@@ -20,6 +20,8 @@ class CGIhandler {
 	public:
 		CGIhandler();
 		~CGIhandler();
+		CGIhandler(const CGIhandler&);
+		CGIhandler& operator=(const CGIhandler&);
 
 		CGIprocess *startCGI(
 			const Request &request,

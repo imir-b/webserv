@@ -14,6 +14,15 @@ ConfigParser::ConfigParser() {}
 
 ConfigParser::~ConfigParser() {}
 
+ConfigParser::ConfigParser(const ConfigParser &other) {
+	(void)other;
+}
+
+ConfigParser &ConfigParser::operator=(const ConfigParser &other) {
+	(void)other;
+	return *this;
+}
+
 bool ConfigParser::isSeparator(char c) const
 {
     return (isspace(static_cast<unsigned char>(c)) || c == '{' || c == '}' || c == ';');

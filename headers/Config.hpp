@@ -24,6 +24,9 @@ class Config {
         /* Constructor */
         Config();
         ~Config();
+		
+		Config(const Config &other);
+		Config &operator=(const Config &other);
 
         /* Setters */
         void setListen(int port);

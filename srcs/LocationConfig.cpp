@@ -10,6 +10,24 @@ LocationConfig::LocationConfig() : path("/"), root(""), index("index.html"), aut
 
 LocationConfig::~LocationConfig() {}
 
+LocationConfig::LocationConfig(const LocationConfig &other)
+	: path(other.path),
+	  root(other.root),
+	  index(other.index),
+	  allowedMethods(other.allowedMethods),
+	  autoindex(other.autoindex) {}
+
+LocationConfig &LocationConfig::operator=(const LocationConfig &other) {
+	if (this != &other) {
+		path = other.path;
+		root = other.root;
+		index = other.index;
+		allowedMethods = other.allowedMethods;
+		autoindex = other.autoindex;
+	}
+	return *this;
+}
+
 /* Ostream */
 
 ostream &operator<<(ostream &os, const LocationConfig &location)

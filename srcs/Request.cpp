@@ -7,7 +7,7 @@
 /* HPP headers */
 #include "../headers/Request.hpp"
 
-static string toLowerAscii(const string &str)
+static const string toLowerAscii(const string &str)
 {
     string result = str;
 
@@ -26,6 +26,26 @@ static string toLowerAscii(const string &str)
 Request::Request() : status(0) {}
 
 Request::~Request() {}
+
+Request::Request(const Request &other)
+	: method(other.method),
+	  uri(other.uri),
+	  httpVersion(other.httpVersion),
+	  headers(other.headers),
+	  body(other.body),
+	  status(other.status) {}
+
+Request &Request::operator=(const Request &other) {
+	if (this != &other) {
+		method = other.method;
+		uri = other.uri;
+		httpVersion = other.httpVersion;
+		headers = other.headers;
+		body = other.body;
+		status = other.status;
+	}
+	return *this;
+}
 
 ostream &operator<<(ostream &os, const Request &request)
 {

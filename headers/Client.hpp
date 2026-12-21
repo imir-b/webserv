@@ -35,6 +35,9 @@ class Client
         Client(int fd);
         ~Client();
 
+		Client(const Client &other);
+		Client &operator=(const Client &other);
+
         /* Getters */
         int getFd() const;
         const string& getReadBuffer() const;

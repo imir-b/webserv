@@ -25,6 +25,22 @@ Response::Response() : statusCode(HTTP_OK), suppressBody(false) {}
 
 Response::~Response() {}
 
+Response::Response(const Response &other)
+	: statusCode(other.statusCode),
+	  headers(other.headers),
+	  body(other.body),
+	  suppressBody(other.suppressBody) {}
+
+Response &Response::operator=(const Response &other) {
+	if (this != &other) {
+		statusCode = other.statusCode;
+		headers = other.headers;
+		body = other.body;
+		suppressBody = other.suppressBody;
+	}
+	return *this;
+}
+
 /* Set HTTP status code */
 void Response::setStatusCode(int code)
 {

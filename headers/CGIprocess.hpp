@@ -27,13 +27,13 @@ class CGIprocess {
         bool timedOut;
         int exitStatus;
 
-        CGIprocess(const CGIprocess &other);
-        CGIprocess &operator=(const CGIprocess &other);
 
     public:
         CGIprocess(pid_t pid, int clientFd, int stdinFd, int stdoutFd, int timeoutSeconds);
         ~CGIprocess();
-        
+        CGIprocess(const CGIprocess &other);
+        CGIprocess &operator=(const CGIprocess &other);
+
         /* Status Checkers */
         bool isChildExited() const;
         bool isStdoutClosed() const;

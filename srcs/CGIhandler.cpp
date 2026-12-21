@@ -10,7 +10,7 @@
 #include <fcntl.h>
 #include <cctype>
 
-string getHeaderCaseInsensitive(const Request &request, const string &name)
+static const string getHeaderCaseInsensitive(const Request &request, const string &name)
 {
     const string &exact = request.getHeader(name);
     if (!exact.empty())
@@ -26,6 +26,15 @@ string getHeaderCaseInsensitive(const Request &request, const string &name)
 CGIhandler::CGIhandler() {}
 
 CGIhandler::~CGIhandler() {}
+
+CGIhandler::CGIhandler(const CGIhandler &other) : env(other.env) {}
+
+CGIhandler &CGIhandler::operator=(const CGIhandler &other)
+{
+	if (this != &other)
+		env = other.env;
+	return *this;
+}
 
 void CGIhandler::buildEnv(const Request &request, const Config &config) {
     env.clear();

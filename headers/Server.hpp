@@ -81,6 +81,9 @@ public:
     Server();
     ~Server();
 
+	Server(const Server &other);
+	Server &operator=(const Server &other);
+
     void addConfig(const Config &config);
 
     const vector<Config> &getConfigs() const;

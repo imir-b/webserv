@@ -38,6 +38,16 @@ RequestHandler::RequestHandler()
 
 RequestHandler::~RequestHandler() {}
 
+RequestHandler::RequestHandler(const RequestHandler &other)
+	: mimeTypesTable(other.mimeTypesTable) {}
+
+RequestHandler &RequestHandler::operator=(const RequestHandler &other)
+{
+	if (this != &other)
+		mimeTypesTable = other.mimeTypesTable;
+	return *this;
+}
+
 /* Set MIME type based on the file extension */
 void RequestHandler::setMimeType(Response &response, const string &uri)
 {

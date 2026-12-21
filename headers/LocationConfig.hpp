@@ -19,6 +19,9 @@ class LocationConfig {
         LocationConfig();
         ~LocationConfig();
 
+		LocationConfig(const LocationConfig &other);
+		LocationConfig &operator=(const LocationConfig &other);
+
         /* Setters */
         void setPath(const string &path);
         void setRoot(const string &root);

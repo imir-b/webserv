@@ -8,6 +8,28 @@ Config::Config() : listen(PORT), serverName("localhost"), root("./www"), index("
 
 Config::~Config() {}
 
+Config::Config(const Config &other)
+	: listen(other.listen),
+	  host(other.host),
+	  serverName(other.serverName),
+	  root(other.root),
+	  index(other.index),
+	  clientMaxBodySize(other.clientMaxBodySize),
+	  locations(other.locations) {}
+
+Config &Config::operator=(const Config &other) {
+	if (this != &other) {
+		listen = other.listen;
+		host = other.host;
+		serverName = other.serverName;
+		root = other.root;
+		index = other.index;
+		clientMaxBodySize = other.clientMaxBodySize;
+		locations = other.locations;
+	}
+	return *this;
+}
+
 /* Ostream */
 
 ostream &operator<<(ostream &os, const Config &config) {
